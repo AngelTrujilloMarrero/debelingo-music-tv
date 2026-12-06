@@ -4,6 +4,9 @@
 // YouTube scraping is best-effort and NOT verified here.
 
 import admin from "firebase-admin";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const execFileAsync = promisify(execFile);
 
 const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "{}");
 const databaseURL = process.env.FIREBASE_DATABASE_URL;
@@ -109,32 +112,46 @@ const resolveSingleTrack = async (browseId) => {
 };
 
 
+const parsePublishJson = (json, videoId) => {
+  const micro = json.microformat?.playerMicroformatRenderer;
+  const raw = micro?.publishDate || micro?.uploadDate
+    || json.videoDetails?.publishDate || json.videoDetails?.uploadDate
+    || json.microformat?.publishedAt || json.microformat?.uploadDate
+    || json.videoDetails?.publishedAt;
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? null : ms;
+};
+
 const fetchPublishDate = async (videoId) => {
   if (!videoId) return null;
+  const url = `https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8`;
+  const body = JSON.stringify({
+    context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "es", gl: "ES" } },
+    videoId,
+  });
+  // 1) curl (local funciona; Node fetch en CI a veces no recibe microformat)
   try {
-    const resp = await fetch(`https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": UA },
-      body: JSON.stringify({
-        context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "es", gl: "ES" } },
-        videoId,
-      }),
-    });
-    if (!resp.ok) { console.log(`fetchPublishDate http=${resp.status} videoId=${videoId}`); return null; }
-    const json = await resp.json();
-    const micro = json.microformat?.playerMicroformatRenderer;
-    const raw = micro?.publishDate || micro?.uploadDate
-      || json.videoDetails?.publishDate || json.videoDetails?.uploadDate
-      || json.microformat?.publishedAt || json.microformat?.uploadDate
-      || json.videoDetails?.publishedAt;
-    if (!raw) {
-      console.log(`fetchPublishDate no raw videoId=${videoId} micro=${JSON.stringify(micro || {}).slice(0, 400)} keys=${Object.keys(json).join(",")}`);
-      return null;
+    const { stdout } = await execFileAsync("curl", [
+      "-sS", "-X", "POST", url,
+      "-H", "Content-Type: application/json",
+      "-H", `User-Agent: ${UA}`,
+      "-d", body,
+    ], { maxBuffer: 10 * 1024 * 1024 });
+    const ms = parsePublishJson(JSON.parse(stdout || "{}"), videoId);
+    if (ms != null) return ms;
+  } catch (e) { /* siguiente */ }
+  // 2) Node fetch
+  try {
+    const resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": UA }, body });
+    if (resp.ok) {
+      const json = await resp.json();
+      const ms = parsePublishJson(json, videoId);
+      if (ms != null) return ms;
+      console.log(`fetchPublishDate no raw videoId=${videoId} keys=${Object.keys(json).join(",")}`);
     }
-    const ms = Date.parse(raw);
-    if (Number.isNaN(ms)) { console.log(`fetchPublishDate no parse videoId=${videoId} raw=${raw}`); return null; }
-    return ms;
-  } catch { return null; }
+  } catch { /* ignore */ }
+  return null;
 };
 
 const fetchSingles = async (artist, limit = MAX) => {
