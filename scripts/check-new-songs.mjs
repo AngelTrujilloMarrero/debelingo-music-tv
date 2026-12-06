@@ -36,7 +36,7 @@ const canonicalChannelId = (raw) => {
 const httpGet = async (url) => {
   try {
     const resp = await fetch(url, { headers: { "User-Agent": UA } });
-    if (!resp.ok) return null;
+    if (!resp.ok) { console.log(`fetchPublishDate http=${resp.status} videoId=${videoId}`); return null; }
     return await resp.text();
   } catch { return null; }
 };
@@ -120,13 +120,14 @@ const fetchPublishDate = async (videoId) => {
         videoId,
       }),
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) { console.log(`fetchPublishDate http=${resp.status} videoId=${videoId}`); return null; }
     const json = await resp.json();
     const micro = json.microformat?.playerMicroformatRenderer;
     const raw = micro?.publishDate || micro?.uploadDate;
-    if (!raw) return null;
+    if (!raw) { console.log(`fetchPublishDate no raw videoId=${videoId}`); return null; }
     const ms = Date.parse(raw);
-    return Number.isNaN(ms) ? null : ms;
+    if (Number.isNaN(ms)) { console.log(`fetchPublishDate no parse videoId=${videoId} raw=${raw}`); return null; }
+    return ms;
   } catch { return null; }
 };
 

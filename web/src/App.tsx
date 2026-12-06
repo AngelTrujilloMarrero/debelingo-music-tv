@@ -50,6 +50,20 @@ export default function App() {
     [artists],
   );
 
+  // Lista SIMPLE global (no por artista): cronológica de salida, más reciente → más vieja.
+  const allSongs = useMemo(() => {
+    const rows = artists.flatMap((artist) =>
+      (artist.songs ?? []).map((song) => ({
+        ...song,
+        artistName: song.artist ?? artist.name,
+        artistId: artist.id,
+        isNew: song.isNew || (artist.newVideoIds ?? []).includes(song.videoId),
+      })),
+    );
+    rows.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
+    return rows;
+  }, [artists]);
+
   async function handleAdd(input: ArtistInput) {
     const browseId = input.browseId?.trim();
     const duplicate =
@@ -155,6 +169,32 @@ export default function App() {
             No se pudo leer la lista: {listError}
           </div>
         )}
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Canciones <span className="count">{allSongs.length}</span>
+            </h2>
+            <span className="muted">lista simple · primera→última por fecha de salida</span>
+          </div>
+          {allSongs.length === 0 ? (
+            <p className="empty">Sin canciones guardadas todavía. El workflow `new-songs` rellena `songs`.</p>
+          ) : (
+            <ol className="artist-songs songs-global">
+              {allSongs.map((song, i) => (
+                <li key={`${song.artistId}:${song.videoId}`} className="artist-song">
+                  <span className="song-order">{i + 1}</span>
+                  {song.url ? <a href={song.url} target="_blank" rel="noreferrer">{song.title}</a> : <span>{song.title}</span>}
+                  <span className="muted">· {song.artistName}</span>
+                  {song.isNew && <span className="chip chip-ok">nueva</span>}
+                  <span className="song-date">
+                    {song.publishedAtMillis ? new Date(song.publishedAtMillis).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "sin fecha"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
 
         <section className="panel">
           <div className="panel-head">
