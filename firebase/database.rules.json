@@ -1,0 +1,9 @@
+{
+  "rules": {
+    "artists": {
+      ".read": true,
+      ".write": "auth != null",
+      ".indexOn": ["name"]
+    }
+  }
+}

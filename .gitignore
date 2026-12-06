@@ -1,0 +1,24 @@
+# Dependencias y builds
+node_modules/
+dist/
+build/
+.gradle/
+*.apk
+*.aab
+
+# Entornos y secretos
+.env
+.env.*
+!.env.example
+local.properties
+google-services.json
+
+# IDE / sistema
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+
+# Firebase
+.firebase/

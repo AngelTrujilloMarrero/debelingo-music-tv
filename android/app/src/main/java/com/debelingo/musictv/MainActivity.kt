@@ -1,0 +1,266 @@
+package com.debelingo.musictv
+
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MusicTvTheme {
+                PlayerScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var artists by remember { mutableStateOf(emptyList<Artist>()) }
+    var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
+    var queue by remember { mutableStateOf(emptyList<Track>()) }
+    var index by remember { mutableStateOf(0) }
+    var status by remember { mutableStateOf("Comprobando novedades…") }
+    var working by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(false) }
+
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                true,
+            )
+        }
+    }
+
+    // Valores actuales para usar dentro de listeners no-composables.
+    val queueRef = rememberUpdatedState(queue)
+    val indexRef = rememberUpdatedState(index)
+
+    // suspend fun no se puede usar como método local referenciado dentro de listener;
+    // la lógica de reproducción se expone con corrutinas.
+    fun playIndex(target: Int) {
+        scope.launch {
+            val q = queueRef.value
+            if (q.isEmpty()) return@launch
+            val n = ((target % q.size) + q.size) % q.size
+            index = n
+            val track = q[n]
+            working = true
+            status = "Cargando…"
+            val audio = withContext(Dispatchers.IO) {
+                runCatching { YtMusic.resolveAudio(track.videoUrl) }
+                    .onFailure { Log.e("MusicTv", "No se pudo resolver audio", it) }
+                    .getOrNull()
+            }
+            working = false
+            if (audio == null) {
+                // Saltar canciones no reproducibles.
+                playIndex(n + 1)
+                return@launch
+            }
+            status = "Sonando"
+            player.setMediaItem(MediaItem.fromUri(audio))
+            player.prepare()
+            player.play()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    // Autoavance a la siguiente.
+                    playIndex(indexRef.value + 1)
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // Arranque: leer artistas, hacer el check de novedades y construir la cola.
+    LaunchedEffect(Unit) {
+        loading = true
+        val result = withContext(Dispatchers.IO) {
+            runCatching { ArtistsRepository.fetchArtists() }
+        }
+        result.onSuccess {
+            artists = it
+            loading = false
+        }.onFailure {
+            loadError = it.message ?: it.javaClass.simpleName
+            loading = false
+        }
+    }
+
+    LaunchedEffect(artists, loading) {
+        if (loading || loadError != null) return@LaunchedEffect
+        val demoMode = BuildConfig.DEBUG && artists.isEmpty()
+        val source = if (demoMode) DemoArtists.list else artists
+        if (source.isEmpty()) {
+            working = false
+            status = "No hay artistas en la base de datos."
+            return@LaunchedEffect
+        }
+
+        working = true
+        status = "Comprobando novedades…"
+        val built = withContext(Dispatchers.IO) {
+            runCatching { QueueBuilder.build(source) }
+                .onFailure { Log.e("MusicTv", "Error construyendo cola", it) }
+                .getOrDefault(emptyList())
+        }
+        if (built.isEmpty()) {
+            working = false
+            status = "No se encontraron canciones."
+            return@LaunchedEffect
+        }
+        queue = built
+        status = if (demoMode) "DEMO · Firebase vacío" else "Sonando"
+        // La canción más nueva de la lista, primero.
+        playIndex(0)
+    }
+
+    val current = queue.getOrNull(index)
+
+    Scaffold(containerColor = Color(0xFF0B0B10)) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                when {
+                    loading -> CircularProgressIndicator(color = Color(0xFF8B7CFF))
+
+                    loadError != null -> Text(
+                        text = "No se pudo leer Firebase: $loadError",
+                        color = Color(0xFFFF7A7A),
+                        fontSize = 14.sp,
+                    )
+
+                    else -> {
+                        if (working && current == null) {
+                            CircularProgressIndicator(color = Color(0xFF8B7CFF))
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        Text(
+                            text = current?.title ?: "—",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEDEDF2),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = current?.artist ?: "",
+                            fontSize = 15.sp,
+                            color = Color(0xFF9A9AA8),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = status + if (queue.isNotEmpty()) "  ·  ${index + 1}/${queue.size}" else "",
+                            fontSize = 12.sp,
+                            color = Color(0xFF9A9AA8),
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = { if (isPlaying) player.pause() else player.play() },
+                                enabled = current != null && !working,
+                            ) { Text(if (isPlaying) "Pausa" else "Seguir") }
+
+                            Button(
+                                onClick = { playIndex(index + 1) },
+                                enabled = current != null && !working,
+                            ) { Text("Siguiente") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTvTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFF8B7CFF),
+            onPrimary = Color.White,
+            background = Color(0xFF0B0B10),
+            surface = Color(0xFF15151D),
+            onSurface = Color(0xFFEDEDF2),
+        ),
+        content = content,
+    )
+}
+
+@Suppress("unused")
+private fun formatDuration(seconds: Long): String {
+    if (seconds <= 0) return "desconocida"
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    return "$minutes:${rest.toString().padStart(2, '0')}"
+}

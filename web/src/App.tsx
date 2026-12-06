@@ -1,0 +1,218 @@
+import { useEffect, useMemo, useState } from "react";
+import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { auth } from "./firebase";
+import {
+  addArtist,
+  deleteArtist,
+  listenArtists,
+  updateArtist,
+} from "./lib/artists";
+import type { Artist, ArtistInput } from "./types";
+import { Login } from "./components/Login";
+import { ArtistForm } from "./components/ArtistForm";
+import { ArtistRow } from "./components/ArtistRow";
+import { ChannelPicker } from "./components/ChannelPicker";
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [artists, setArtists] = useState<Artist[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (nextUser) => {
+        setUser(nextUser);
+        setAuthReady(true);
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!user) {
+      setArtists([]);
+      return;
+    }
+    setListError(null);
+    return listenArtists(setArtists, (error) => setListError(error.message));
+  }, [user]);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  const withReference = useMemo(
+    () => artists.filter((artist) => artist.browseId || artist.url).length,
+    [artists],
+  );
+
+  async function handleAdd(input: ArtistInput) {
+    const browseId = input.browseId?.trim();
+    const duplicate =
+      (browseId && artists.some((artist) => artist.browseId === browseId)) ||
+      (!browseId &&
+        input.url &&
+        artists.some((artist) => artist.url === input.url));
+
+    if (duplicate) {
+      setMessage(`«${input.name}» ya está en la lista.`);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await addArtist(input);
+      setMessage(`«${input.name}» añadido a la lista.`);
+    } catch (cause) {
+      setMessage(`No se pudo añadir: ${(cause as Error).message}`);
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdate(id: string, input: ArtistInput) {
+    setBusy(true);
+    try {
+      await updateArtist(id, input);
+      setMessage(`«${input.name}» actualizado.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(artist: Artist) {
+    if (!window.confirm(`¿Borrar a «${artist.name}» de la lista?`)) return;
+    setBusy(true);
+    try {
+      await deleteArtist(artist.id);
+      setMessage(`«${artist.name}» borrado.`);
+    } catch (cause) {
+      setMessage(`No se pudo borrar: ${(cause as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!authReady) {
+    return <div className="boot">Cargando panel…</div>;
+  }
+
+  if (!user) {
+    return <Login />;
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-logo" aria-hidden="true">
+            ♪
+          </span>
+          <div>
+            <strong>DeBelingo Music TV</strong>
+            <span className="muted">Panel de artistas</span>
+          </div>
+        </div>
+        <div className="user">
+          <span className="muted">{user.email}</span>
+          <button
+            className="btn ghost"
+            type="button"
+            onClick={() => void signOut(auth)}
+          >
+            Salir
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Añadir artistas</h2>
+            <span className="muted">
+              Busca el canal, elígelo y se guarda su ID para la TV
+            </span>
+          </div>
+          <ChannelPicker artists={artists} busy={busy} onPick={handleAdd} />
+          <details className="manual-add">
+            <summary>Añadir a mano (enlace o ID de YouTube Music)</summary>
+            <ArtistForm
+              busy={busy}
+              onSubmit={handleAdd}
+              autoFocus={false}
+            />
+          </details>
+        </section>
+
+        {message && <div className="notice">{message}</div>}
+        {listError && (
+          <div className="notice error">
+            No se pudo leer la lista: {listError}
+          </div>
+        )}
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Artistas <span className="count">{artists.length}</span>
+            </h2>
+            <span className="muted">
+              {withReference} con enlace · {artists.length - withReference} solo
+              nombre
+            </span>
+          </div>
+
+          {artists.length === 0 ? (
+            <p className="empty">
+              Todavía no hay artistas. Añade el primero arriba: la TV los leerá
+              en cuanto abras la app.
+            </p>
+          ) : (
+            <ul className="artist-list">
+              {artists.map((artist) => (
+                <ArtistRow
+                  key={artist.id}
+                  artist={artist}
+                  busy={busy}
+                  onSave={handleUpdate}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <details className="panel">
+          <summary>Cómo funciona y qué espera la TV</summary>
+          <ol className="steps">
+            <li>
+              Busca el canal arriba y pulsa «Añadir». Se guarda en{" "}
+              <code>/artists</code> con su ID (UC…). La TV solo lee: no puede
+              modificar nada.
+            </li>
+            <li>
+              Cada artista se guarda como{" "}
+              <code>{`{ name, browseId?, url?, addedAt }`}</code>. También se
+              aceptan strings sueltos antiguos.
+            </li>
+            <li>
+              Los canales «- Topic» son el catálogo de YouTube Music y evitan
+              confusiones con homónimos. Si el buscador no encuentra el
+              artista, abre YouTube Music, copia su enlace y pégalo en «Añadir
+              a mano».
+            </li>
+            <li>
+              La TV buscará las novedades de cada artista y repartirá las 100
+              canciones entre todos (si hay 100 artistas, una por artista).
+            </li>
+          </ol>
+        </details>
+      </main>
+    </div>
+  );
+}
