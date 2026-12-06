@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: 20
       - name: Deps
-        run: npm install --no-save firebase-admin
+        run: npm install --no-save firebase-admin@^14
       - name: Check latest singles/EPs + persist max 10
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}

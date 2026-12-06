@@ -3,7 +3,8 @@
 // NOTE: `songs[0]` = most recent *by shelf order*; app also sorts by publishDate when known.
 // YouTube scraping is best-effort and NOT verified here.
 
-import admin from "firebase-admin";
+import { initializeApp, cert } from "firebase-admin/app";
+import { getDatabase } from "firebase-admin/database";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
@@ -18,8 +19,8 @@ if (!serviceAccount.type || !databaseURL) {
   process.exit(1);
 }
 
-admin.initializeApp({ credential: admin.credential.cert(serviceAccount), databaseURL });
-const db = admin.database();
+const app = initializeApp({ credential: cert(serviceAccount), databaseURL });
+const db = getDatabase(app);
 
 const canonicalChannelId = (raw) => {
   const v = String(raw || "").trim();

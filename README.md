@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.1**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.2.8**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > de 100 canciones con reparto proporcional por artista y orden por novedad**
 > (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
@@ -254,7 +254,7 @@ auto-reemplazo de PerenkeGain en escritorio.
 - **`versionCode` debe ser mayor** que el instalado y **`versionName` mayor**. Una
   sola fuente; CI inyecta **`-PappVersionName` / `-PappVersionCode`** desde el
   tag. `vX.Y.Z` → `versionName=X.Y.Z`, `versionCode=major*10000+minor*100+patch`
-  (creciente). App `versionCode=201`, `versionName=0.2.1`.
+  (creciente). App `versionCode=208`, `versionName=0.2.8`.
 - **Misma firma en todas las releases**. Keystore estable
   `android/app/debug.keystore` (personal/test, **no Google Play**; no es secreto
   de producción). (Para producción, keystore release por secretos, como
@@ -264,6 +264,25 @@ auto-reemplazo de PerenkeGain en escritorio.
 - Verificado local `assembleRelease` + `apksigner` (misma firma) +
   `adb install -r` `0.2.1→0.2.2` (`versionCode 201→202`); **no** verificado
   `PackageInstaller` + confirmación real en Android TV.
+
+### Workflow diario de novedades (`new-songs`)
+
+`.github/workflows/new-songs.yml` (cron `0 6 * * *` + manual) ejecuta
+`scripts/check-new-songs.mjs` con los secretos
+`FIREBASE_SERVICE_ACCOUNT_JSON` (cuenta de servicio) y
+`FIREBASE_DATABASE_URL`. Por artista con canal `UC…` lee la sección
+**«Singles y EPs»**, guarda **máx. 10** en `/artists/{id}/songs`
+(`songs[0]` = más nueva), `newVideoIds`, `lastChecked` y `meta/newSongs`.
+La app muestra `X nuevas` / `0 nuevas` y usa `songs` sin scrapear en la TV.
+
+La fecha guardada es la **de creación/publicación en YouTube**
+(`publishedAtMillis` + `dateSource`), no la de alta en Firebase. Desde
+GitHub Actions, YouTube recorta el player/watch (IPs de datacenter), así que
+el cron puede dejar solo el **año** del shelf (`dateSource=year`); la fecha
+exacta se completa con `scripts/backfill-publish-dates.mjs` en local
+(`DRY_RUN=1` para probar) o añadiendo el secreto `YOUTUBE_DATA_API_KEY`
+(YouTube Data API v3, fecha oficial en lote). Verificado en Firebase:
+225 canciones con fecha exacta `youtube-innertube`.
 
 > **Sonido (nota honesta):** `onIsPlayingChanged=true`/`AudioTrack` no garantizan
 > audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS`, `onPlayerError` **no
