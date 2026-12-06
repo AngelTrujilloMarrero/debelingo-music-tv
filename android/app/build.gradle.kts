@@ -10,8 +10,8 @@ android {
 
     // Una sola fuente de versión; CI inyecta -PappVersionName / -PappVersionCode
     // (tag vX.Y.Z → versionName=X.Y.Z, versionCode=major*10000+minor*100+patch).
-    val appVersionName = providers.gradleProperty("appVersionName").orElse("0.2.2").get()
-    val appVersionCode = providers.gradleProperty("appVersionCode").orElse("202").get().toInt()
+    val appVersionName = providers.gradleProperty("appVersionName").orElse("0.2.3").get()
+    val appVersionCode = providers.gradleProperty("appVersionCode").orElse("203").get().toInt()
 
     defaultConfig {
         applicationId = "com.debelingo.musictv"

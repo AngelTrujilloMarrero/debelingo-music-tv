@@ -43,14 +43,27 @@ object YtMusic {
         extractor.fetchPage()
 
         val items = extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
-        // Si la web guardó el canal (UC…), nos quedamos con sus resultados.
-        // Así un «Daft Punk» cualquiera no se confunde con el canal Topic.
-        val fromChannel = channelId
-            ?.takeIf { it.isNotBlank() }
-            ?.let { id -> items.filter { it.uploaderUrl?.contains(id) == true } }
-            .orEmpty()
+        val selectedChannelId = channelId?.trim()?.takeIf { it.isNotBlank() }
 
-        return (fromChannel.ifEmpty { items })
+        // Si la web guardó el canal (UC…), FILTRO ESTRICTO por ese canal.
+        // Antes `fromChannel.ifEmpty { items }` caía a resultados sin filtrar →
+        // mezclaba artistas homónimos. Con canal seleccionado NO hay fallback a
+        // `items`; si no hay coincidencias, ese artista no aporta canciones.
+        val fromChannel = if (selectedChannelId == null) {
+            items
+        } else {
+            items.filter { belongsToChannel(it.uploaderUrl.orEmpty(), selectedChannelId) }
+        }
+
+        if (android.util.Log.isLoggable("MusicTv", android.util.Log.DEBUG)) {
+            android.util.Log.d(
+                "MusicTv",
+                "searchSongs artist=$artistName channel=$selectedChannelId items=${items.size} kept=${fromChannel.size} " +
+                    "uploaderUrls=${items.map { it.uploaderUrl.orEmpty() }.filter { it.isNotBlank() }.take(5)}",
+            )
+        }
+
+        return fromChannel
             .take(limit)
             .map {
                 SongHit(
@@ -61,6 +74,15 @@ object YtMusic {
                     durationSeconds = it.duration,
                 )
             }
+    }
+
+    private fun belongsToChannel(uploaderUrl: String, channelId: String): Boolean {
+        if (uploaderUrl.isBlank()) return false
+        val u = uploaderUrl.trim()
+        val id = channelId.trim()
+        return u.contains(id) ||
+            u.contains("channel/$id", ignoreCase = true) ||
+            u.substringAfterLast('/').equals(id, ignoreCase = true)
     }
 
     /**
