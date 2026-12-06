@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.9**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.2.10**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > de 100 canciones con reparto proporcional por artista y orden por novedad**
 > (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
@@ -57,7 +57,7 @@ debelingo-music-tv/
 │   │   ├── QueueBuilder.kt        cola de 100, reparto proporcional, paralelo
 │   │   ├── YtMusic.kt             búsqueda y resolución de audio
 │   │   ├── Innertube.kt           fecha de publicación por canción
-│   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» del canal (prioridad en songsForArtist)
+│   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» (solo cron; la TV NO lo scrapea, ver abajo)
 │   │   ├── OkHttpDownloader.kt    Downloader de NewPipe sobre OkHttp
 │   │   ├── UpdateChecker.kt       auto-actualización: GitHub Releases API
 │   │   ├── UpdateManager.kt       descarga APK + instalación (PackageInstaller)
@@ -254,7 +254,7 @@ auto-reemplazo de PerenkeGain en escritorio.
 - **`versionCode` debe ser mayor** que el instalado y **`versionName` mayor**. Una
   sola fuente; CI inyecta **`-PappVersionName` / `-PappVersionCode`** desde el
   tag. `vX.Y.Z` → `versionName=X.Y.Z`, `versionCode=major*10000+minor*100+patch`
-  (creciente). App `versionCode=209`, `versionName=0.2.9`.
+  (creciente). App `versionCode=210`, `versionName=0.2.10`.
 - **Misma firma en todas las releases**. Keystore estable
   `android/app/debug.keystore` (personal/test, **no Google Play**; no es secreto
   de producción). (Para producción, keystore release por secretos, como

@@ -1,11 +1,13 @@
 package com.debelingo.musictv
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Construye la cola de [TOTAL] canciones.
@@ -22,6 +24,8 @@ object QueueBuilder {
     const val TOTAL = 100
     private const val PER_ARTIST = 10
     private const val ARTIST_CONCURRENCY = 1
+    // Un artista lento/colgado no debe bloquear toda la cola (Mi Box 2 GB).
+    private const val PER_ARTIST_TIMEOUT_MS = 30_000L
 
     suspend fun build(artists: List<Artist>, total: Int = TOTAL): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
@@ -32,7 +36,17 @@ object QueueBuilder {
         val limiter = Semaphore(ARTIST_CONCURRENCY)
         val perArtist = artists
             .map { artist ->
-                async(Dispatchers.IO) { limiter.withPermit { artistTracks(artist) } }
+                async(Dispatchers.IO) {
+                    limiter.withPermit {
+                        // Cualquier fallo de UN artista (red, parseo, OOM recuperable)
+                        // lo descarta y sigue con el resto: nunca tumba la cola.
+                        withTimeoutOrNull(PER_ARTIST_TIMEOUT_MS) {
+                            runCatching { artistTracks(artist) }
+                                .onFailure { Log.e("MusicTv", "artistTracks ${artist.name}", it) }
+                                .getOrDefault(emptyList())
+                        } ?: emptyList()
+                    }
+                }
             }
             .awaitAll()
 

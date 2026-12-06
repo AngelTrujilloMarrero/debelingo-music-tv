@@ -94,19 +94,12 @@ object YtMusic {
             ?: channelIdFromUrl(artist.url)
             ?: channelIdFromUrl(artist.browseId)
 
-        // 1) PRIMERO: sección «Singles y EPs» del canal correcto
-        //    (`music.youtube.com/channel/UC…`, `/browse/MPADUC…`, `MPADUC…`).
-        //    No mezcla homónimos. SinglesAndEps preserva orden por novedad y
-        //    QueueBuilder ordena por `publishDate` real vía Innertube.
-        if (channelId != null) {
-            val singles = runCatching {
-                SinglesAndEps.songsForArtist(artist.copy(browseId = channelId), limit = limit)
-            }.getOrDefault(emptyList())
-            if (singles.isNotEmpty()) return singles.take(limit)
-        }
-
-        // 2) Fallback ESTRICTO (no `ifEmpty{items}`): búsqueda MUSIC_SONGS
-        //    filtrada por canal; si no hay match, no aporta canciones.
+        // NOTA Mi Box 1ª gen (2 GB): NO se scrapea «Singles y EPs» en la TV.
+        // Ese HTML (~1 MB/artista + parseo + una página por single) causaba
+        // presión de memoria/OOM al arrancar («Comprobando novedades…» y peta).
+        // Las canciones precomputadas llegan en `artist.songs` (cron diario
+        // `new-songs` + backfill local); aquí solo queda el fallback ligero:
+        // búsqueda MUSIC_SONGS filtrada estrictamente por canal.
         return searchSongs(
             artistName = artist.name,
             limit = limit,

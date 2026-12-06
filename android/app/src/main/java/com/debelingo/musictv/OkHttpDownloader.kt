@@ -9,7 +9,13 @@ import org.schabi.newpipe.extractor.downloader.Response
 
 /** Implementación mínima del Downloader de NewPipe sobre OkHttp. */
 class OkHttpDownloader(
-    private val client: OkHttpClient = OkHttpClient(),
+    // Timeouts explícitos: sin ellos una petición colgada bloqueaba el arranque.
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .build(),
 ) : Downloader() {
 
     override fun execute(request: Request): Response {
