@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -231,7 +234,7 @@ private fun PlayerScreen() {
                         fontSize = 13.sp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
+                        TvButton(
                             onClick = {
                                 val asset = info.apkAsset
                                 if (asset == null) {
@@ -310,12 +313,12 @@ private fun PlayerScreen() {
                         )
                         Spacer(Modifier.height(24.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
+                            TvButton(
                                 onClick = { if (isPlaying) player.pause() else player.play() },
                                 enabled = current != null && !working,
                             ) { Text(if (isPlaying) "Pausa" else "Seguir") }
 
-                            Button(
+                            TvButton(
                                 // No desactivar mientras `working`: en Android TV
                                 // perder `enabled` pierde el foco y el botón
                                 // parece que "no funciona". Usar `indexRef`
@@ -324,7 +327,7 @@ private fun PlayerScreen() {
                                 enabled = current != null,
                             ) { Text("Siguiente") }
 
-                            Button(
+                            TvButton(
                                 onClick = { aleatorio = !aleatorio },
                                 enabled = current != null,
                             ) { Text(if (aleatorio) "Aleatorio ✓" else "Aleatorio") }
@@ -334,6 +337,32 @@ private fun PlayerScreen() {
             }
         }
     }
+}
+
+/** Botón Android TV: cambia de color cuando tiene el foco (para saber dónde estás). */
+@Composable
+private fun TvButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val normal = Color(0xFF8B7CFF)      // primary
+    val focusBg = Color(0xFFFFD54F)     // acento al estar marcado
+    val focusFg = Color(0xFF0B0B10)
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (focused) focusBg else normal,
+            contentColor = if (focused) focusFg else Color.White,
+            disabledContainerColor = Color(0xFF3A3A48),
+            disabledContentColor = Color(0xFF9A9AA8),
+        ),
+        content = content,
+    )
 }
 
 @Composable
