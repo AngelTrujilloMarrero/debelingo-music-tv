@@ -6,10 +6,14 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo (spike) funcional. La TV ya lee artistas, busca en
-> YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. La cola
-> de 100 canciones, el reparto proporcional y los modos secuencial/aleatorio
-> están en el roadmap.
+> **Estado:** prototipo funcional (**v0.2.0**). La TV ya lee artistas, busca en
+> YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
+> de 100 canciones con reparto proporcional por artista y orden por novedad**
+> (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
+> **modo secuencial** + **botón «Aleatorio»** (aleatorio entre todas), **Pausa**,
+> **Siguiente**, y **auto-actualización** desde GitHub Releases (botón
+> «Actualizar»). La construcción de la cola pasó de secuencial a paralela
+> (`Semaphore(4)`); verificado **~5 s con >10 artistas**.
 
 ---
 
@@ -50,8 +54,13 @@ debelingo-music-tv/
 │   ├── app/src/main/java/com/debelingo/musictv/
 │   │   ├── MainActivity.kt        UI del prototipo
 │   │   ├── ArtistsRepository.kt   lectura REST de Firebase
+│   │   ├── QueueBuilder.kt        cola de 100, reparto proporcional, paralelo
 │   │   ├── YtMusic.kt             búsqueda y resolución de audio
+│   │   ├── Innertube.kt           fecha de publicación por canción
+│   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» (no enganchado aún)
 │   │   ├── OkHttpDownloader.kt    Downloader de NewPipe sobre OkHttp
+│   │   ├── UpdateChecker.kt       auto-actualización: GitHub Releases API
+│   │   ├── UpdateManager.kt       descarga APK + instalación (PackageInstaller)
 │   │   └── DemoArtists.kt         artistas de ejemplo en builds debug
 │   └── gradle/                    wrapper de Gradle 8.9
 ├── web/                     Panel de administración (Vite + React + TS)
@@ -173,14 +182,89 @@ adb install -r app-debug.apk
 También puedes copiar el APK por USB y abrirlo con un explorador de archivos, o
 usar la app *Downloader*.
 
+### Emulador Android TV (probar en local)
+
+Requisitos para construir: **JDK 17** + **Android SDK 35** (o Android Studio
+Ladybug+). Emulador recomendado en macOS Apple Silicon:
+
+```bash
+# JDK 17 + Android command-line tools (sin sudo):
+brew install openjdk@17
+brew install --cask android-commandlinetools
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH=/opt/homebrew/opt/openjdk@17/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+
+SM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+yes | "$SM" --licenses
+"$SM" "platform-tools" "emulator" "platforms;android-35" "build-tools;35.0.0" \
+  "system-images;android-36;android-tv;arm64-v8a"   # TV nativa Apple Silicon
+
+echo no | avdmanager create avd -n Android_TV_API_36 \
+  -k "system-images;android-36;android-tv;arm64-v8a" -d tv_1080p
+
+emulator -avd Android_TV_API_36 -no-boot-anim      # con ventana
+cd android && ./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.debelingo.musictv/.MainActivity
+```
+
+> En este entorno el `temurin@17` del sistema requiere `sudo`; `openjdk@17`
+> (fórmula, keg-only) evita contraseña. `sdkmanager` avisa de estar *deprecated*
+> pero funciona. Aviso inocuo `Could not load devices.xml`. `*.apk` está en
+> `.gitignore`. **Volumen del emulador + volumen del Mac** para oír; ver nota
+> de sonido.
+
+#### Acceso directo de escritorio (macOS)
+
+Script **`.command`** (ejecutable) p. ej. `~/Desktop/DeBelingo Music TV.command`
+que: pone entorno → arranca `emulator -avd Android_TV_API_36` si no hay ninguno
+→ `adb wait-for-device` + `sys.boot_completed=1` → `adb install -r` APK local
+→ `adb shell am start`. La app no se commitea en git; se construye o se baja de
+**Releases**. (Gatekeeper puede pedir «Abrir» la primera vez.)
+
+```bash
+chmod +x "$HOME/Desktop/DeBelingo Music TV.command"
+```
+
+### GitHub Releases + auto-actualización
+
+`.github/workflows/release.yml` (como **PerenkeGain**): en **tag `v*`**,
+`permissions: contents: write`, JDK 17, `sdkmanager`, `assembleDebug`, adjunta
+**`debelingo-music-tv-android.apk`** con `softprops/action-gh-release@v2` +
+notas. **No commitea el binario** (`*.apk` ignorado). Crear release:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0   # dispara CI y crea el Release
+# o: gh release create v0.2.0 android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Auto-actualización desde la propia app** (`UpdateChecker` + `UpdateManager`,
+estilo `GitHubReleaseClient`/`UpdateInstaller` de PerenkeGain): al arrancar
+consulta `GET /repos/AngelTrujilloMarrero/debelingo-music-tv/releases/latest`,
+`isNewerVersion`, asset `.apk`; si hay versión nueva muestra **«Nueva versión
+disponible» + «Actualizar»**; descarga el APK y abre el instalador con
+`ACTION_VIEW` + `FileProvider` + **`REQUEST_INSTALL_PACKAGES`**. **Android no
+instala silenciosamente**: pide **confirmación** y, si hace falta,
+«apps desconocidas» (`ACTION_MANAGE_UNKNOWN_APP_SOURCES`); no es el
+auto-reemplazo de PerenkeGain en escritorio. `versionCode=2`, `versionName=0.2.0`.
+
+> **Sonido (nota honesta):** `onIsPlayingChanged=true`/`AudioTrack` no garantizan
+> audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS`, `onPlayerError` **no
+> recupera**, se pasa `MediaItem.fromUri` **sin cabeceras**, y Android 16 registra
+> `AudioHardening background playback would be muted`. Revisa volumen del
+> emulador y del sistema; pendiente mejora (reintento/auto-advance +
+> cabeceras). Ver roadmap.
+
 ## Compatibilidad con la Mi Box de 1ª generación
 
 - SoC Amlogic S905X-H (ARM Cortex-A53), 2 GB de RAM, Android 8 (API 26) como
   máximo habitual.
 - El APK usa `minSdk 21`, no incluye librerías nativas y decodifica AAC por
   hardware/software, así que **el mismo APK sirve para ARM y x86**.
-- El proyecto se ha probado en un emulador **Android TV** (API 36, x86_64).
-  La interfaz está pensada para mando: navegación por foco y botones grandes.
+- El proyecto se ha probado en un emulador **Android TV** (API 36, **arm64-v8a**
+  en Apple Silicon; `minSdk 21`, sin librerías nativas → mismo APK sirve para
+  ARM y x86). Interfaz pensada para mando: navegación por foco y botones grandes.
 - La extracción de YouTube tarda unos segundos por canción; en la Mi Box habrá
   que construir la cola de forma progresiva (ver roadmap).
 
@@ -199,8 +283,9 @@ usar la app *Downloader*.
 4. Si hay más de 100 artistas, solo entran los 100 con novedades más recientes.
 5. Con 100 artistas, cada uno aporta exactamente 1 canción.
 
-La reproducción podrá ser **secuencial** (orden de la cola) o **aleatoria**
-(shuffle), siempre sobre la cola de 100.
+La reproducción es **secuencial** (orden de la cola) o **aleatoria** con el
+botón **«Aleatorio»** (shuffle: siguiente al azar entre todas, sin repetir la
+actual; autoavance respeta el modo), siempre sobre la cola de 100.
 
 ## Roadmap
 
@@ -211,10 +296,16 @@ La reproducción podrá ser **secuencial** (orden de la cola) o **aleatoria**
 - [x] Panel web con login y CRUD completo.
 - [x] Buscador de canales en el panel web, sin copiar enlaces a mano.
 - [x] La TV usa el canal guardado para filtrar las canciones del artista.
-- [ ] Obtener novedades por artista (álbumes/singles por fecha).
-- [ ] Construir la cola de 100 con reparto proporcional.
-- [ ] Modos secuencial y aleatorio, y salto automático de canción.
+- [x] Obtener novedades por artista (orden por `publishDate` real vía innertube).
+- [x] Construir la cola de 100 con reparto proporcional.
+- [x] Cola construida con artistas en paralelo (`Semaphore(4)`); ~5 s con >10 artistas.
+- [x] Salto automático al terminar (`STATE_ENDED`).
+- [x] Modo secuencial + **botón «Aleatorio»** (aleatorio entre todas, sin repetir la actual).
+- [x] Auto-actualización desde **GitHub Releases** (botón «Actualizar», `REQUEST_INSTALL_PACKAGES`, confirmación del usuario).
+- [x] CI que publica **GitHub Releases** con APK en tag `v*` (`.github/workflows/release.yml`).
+- [ ] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist`.
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
+- [ ] Reintento/auto-advance en `onPlayerError` y cabeceras HTTP de stream (ver nota de sonido).
 - [ ] Caché local de la cola para arranques rápidos.
 - [ ] Pantalla «ahora suena» con carátula y controles de mando.
 
