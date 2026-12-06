@@ -123,8 +123,14 @@ const fetchPublishDate = async (videoId) => {
     if (!resp.ok) { console.log(`fetchPublishDate http=${resp.status} videoId=${videoId}`); return null; }
     const json = await resp.json();
     const micro = json.microformat?.playerMicroformatRenderer;
-    const raw = micro?.publishDate || micro?.uploadDate;
-    if (!raw) { console.log(`fetchPublishDate no raw videoId=${videoId}`); return null; }
+    const raw = micro?.publishDate || micro?.uploadDate
+      || json.videoDetails?.publishDate || json.videoDetails?.uploadDate
+      || json.microformat?.publishedAt || json.microformat?.uploadDate
+      || json.videoDetails?.publishedAt;
+    if (!raw) {
+      console.log(`fetchPublishDate no raw videoId=${videoId} micro=${JSON.stringify(micro || {}).slice(0, 400)} keys=${Object.keys(json).join(",")}`);
+      return null;
+    }
     const ms = Date.parse(raw);
     if (Number.isNaN(ms)) { console.log(`fetchPublishDate no parse videoId=${videoId} raw=${raw}`); return null; }
     return ms;
