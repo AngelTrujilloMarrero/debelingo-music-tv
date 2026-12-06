@@ -10,24 +10,39 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Construye la cola de [TOTAL] canciones.
+ * Construye la cola con las canciones de los **últimos 2 años naturales**:
+ * desde el 1 de enero del año anterior al actual (p. ej. en 2026, desde
+ * 2025-01-01 UTC). Sin tope de total ni reparto proporcional: entran todas
+ * las distintas (máx. [PER_ARTIST] por artista) publicadas en YouTube en esa
+ * ventana, ordenadas globalmente de más reciente a más vieja.
  *
- * - Recoge canciones recientes por artista (filtradas por canal si hay `browseId`).
- * - Lee la fecha exacta (`publishDate`) por canción vía innertube.
- * - Reparte [TOTAL] proporcionalmente entre artistas: `base = TOTAL/N`,
- *   `resto = TOTAL % N`; los `resto` artistas más nuevos reciben +1.
- *   Si N > TOTAL, se quedan los TOTAL artistas más nuevos.
- * - Dedupe por videoId.
- * - Ordena la cola final por fecha descendente → la canción más nueva primero.
+ * - Recoge canciones recientes por artista (guardadas por el cron o búsqueda
+ *   filtrada por canal si hay `browseId`).
+ * - Solo cuentan las que tienen fecha de publicación (`publishedAtMillis`)
+ *   dentro de la ventana; sin fecha o anteriores quedan fuera.
+ * - Dedupe por videoId conservando la más reciente.
  */
 object QueueBuilder {
-    const val TOTAL = 100
     private const val PER_ARTIST = 10
     private const val ARTIST_CONCURRENCY = 1
     // Un artista lento/colgado no debe bloquear toda la cola (Mi Box 2 GB).
     private const val PER_ARTIST_TIMEOUT_MS = 30_000L
 
-    suspend fun build(artists: List<Artist>, total: Int = TOTAL): List<Track> = coroutineScope {
+    /** 00:00 UTC del 1 de enero del año anterior al actual. */
+    fun windowStartMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = nowMillis
+        cal.set(java.util.Calendar.YEAR, cal.get(java.util.Calendar.YEAR) - 1)
+        cal.set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
+        cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    suspend fun build(artists: List<Artist>): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
         // Topo de concurrencia. `Semaphore(1)` = artistas secuenciales en
@@ -50,29 +65,19 @@ object QueueBuilder {
             }
             .awaitAll()
 
-        val available = perArtist
-            .filter { it.isNotEmpty() }
-            .sortedByDescending { it.first().publishedAtMillis ?: 0L }
+        // Ventana: últimos 2 años naturales (año actual + anterior completo).
+        // Sin fecha de publicación en YouTube no se puede garantizar que esté
+        // dentro de la ventana, así que esas canciones quedan fuera.
+        val cutoff = windowStartMillis()
+        val inWindow = perArtist.flatten()
+            .filter { it.publishedAtMillis != null && it.publishedAtMillis!! >= cutoff }
+            .sortedByDescending { it.publishedAtMillis ?: 0L }
 
-        val m = if (available.size > total) total else available.size
-        if (m == 0) return@coroutineScope emptyList()
-
-        val selectedArtists = available.take(m)
-        val base = total / m
-        val rest = total % m
-
-        val selected = mutableListOf<Track>()
-        selectedArtists.forEachIndexed { index, tracks ->
-            val quota = base + (if (index < rest) 1 else 0)
-            selected += tracks.take(quota)
-        }
-
-        // Dedupe por videoId conservando el orden.
+        // Dedupe por videoId conservando la aparición más reciente.
         val deduped = LinkedHashMap<String, Track>()
-        selected.forEach { if (it.videoId.isNotBlank()) deduped.putIfAbsent(it.videoId, it) }
+        inWindow.forEach { if (it.videoId.isNotBlank()) deduped.putIfAbsent(it.videoId, it) }
 
-        // Orden global por novedad (más reciente primero).
-        deduped.values.sortedByDescending { it.publishedAtMillis ?: 0L }
+        deduped.values.toList()
     }
 
     private suspend fun artistTracks(artist: Artist): List<Track> {

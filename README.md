@@ -6,14 +6,14 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.10**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.2.11**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
-> de 100 canciones con reparto proporcional por artista y orden por novedad**
+> sin tope de los **últimos 2 años naturales** (año actual + anterior), ordenada por novedad**
 > (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
 > **modo secuencial** + **botón «Aleatorio»** (aleatorio entre todas), **Pausa**,
 > **Siguiente**, y **auto-actualización** desde GitHub Releases (botón
-> «Actualizar»). La construcción de la cola pasó de secuencial a paralela
-> (`Semaphore(4)`); verificado **~5 s con >10 artistas**.
+> «Actualizar»). La TV usa las `songs` precomputadas por el cron; artistas
+> secuenciales (`Semaphore(1)`) con timeout por artista para la Mi Box de 2 GB.
 
 ---
 
@@ -54,7 +54,7 @@ debelingo-music-tv/
 │   ├── app/src/main/java/com/debelingo/musictv/
 │   │   ├── MainActivity.kt        UI del prototipo
 │   │   ├── ArtistsRepository.kt   lectura REST de Firebase
-│   │   ├── QueueBuilder.kt        cola de 100, reparto proporcional, paralelo
+│   │   ├── QueueBuilder.kt        ventana 2 años naturales, sin tope, orden por fecha
 │   │   ├── YtMusic.kt             búsqueda y resolución de audio
 │   │   ├── Innertube.kt           fecha de publicación por canción
 │   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» (solo cron; la TV NO lo scrapea, ver abajo)
@@ -254,7 +254,7 @@ auto-reemplazo de PerenkeGain en escritorio.
 - **`versionCode` debe ser mayor** que el instalado y **`versionName` mayor**. Una
   sola fuente; CI inyecta **`-PappVersionName` / `-PappVersionCode`** desde el
   tag. `vX.Y.Z` → `versionName=X.Y.Z`, `versionCode=major*10000+minor*100+patch`
-  (creciente). App `versionCode=210`, `versionName=0.2.10`.
+  (creciente). App `versionCode=211`, `versionName=0.2.11`.
 - **Misma firma en todas las releases**. Keystore estable
   `android/app/debug.keystore` (personal/test, **no Google Play**; no es secreto
   de producción). (Para producción, keystore release por secretos, como
@@ -331,20 +331,21 @@ gh secret set YOUTUBE_DATA_API_KEY
 > un día deja de resolver, actualiza la dependencia en
 > `android/app/build.gradle.kts`.
 
-## Reparto de las 100 canciones (diseño)
+## Cola: últimos 2 años naturales (sin tope)
 
-1. Para cada artista se obtienen sus canciones más recientes (álbumes/singles
-   ordenados por fecha).
-2. Se eliminan duplicados y se ordena a los artistas por la fecha de su track
-   más reciente.
-3. `base = 100 / N` y `resto = 100 % N`: los `resto` artistas más recientes
-   reciben una canción extra.
-4. Si hay más de 100 artistas, solo entran los 100 con novedades más recientes.
-5. Con 100 artistas, cada uno aporta exactamente 1 canción.
+La cola muestra **como máximo las canciones publicadas en YouTube en los
+últimos 2 años naturales**: desde el 1 de enero del año anterior al actual
+(en 2026, desde 2025-01-01 UTC, calculado en cada arranque). Entran todas
+las distintas dentro de esa ventana (máx. 10 por artista desde el cron),
+sin tope de total ni reparto proporcional; si una canción no tiene fecha
+de publicación utilizable, queda fuera. Se eliminan duplicados por
+`videoId` y se ordena globalmente de más reciente a más vieja.
+Con los datos actuales son 136 canciones (antes el tope de 100 con reparto
+dejaba la cola en 94).
 
 La reproducción es **secuencial** (orden de la cola) o **aleatoria** con el
 botón **«Aleatorio»** (shuffle: siguiente al azar entre todas, sin repetir la
-actual; autoavance respeta el modo), siempre sobre la cola de 100.
+actual; autoavance respeta el modo), siempre sobre esa cola.
 
 ## Roadmap
 
@@ -356,8 +357,8 @@ actual; autoavance respeta el modo), siempre sobre la cola de 100.
 - [x] Buscador de canales en el panel web, sin copiar enlaces a mano.
 - [x] La TV usa el canal guardado para filtrar las canciones del artista.
 - [x] Obtener novedades por artista (orden por `publishDate` real vía innertube).
-- [x] Construir la cola de 100 con reparto proporcional.
-- [x] Cola construida con artistas en paralelo (`Semaphore(4)`); ~5 s con >10 artistas.
+- [x] Cola sin tope de los últimos 2 años naturales (desde el 1-ene del año anterior), deduplicada y ordenada por fecha.
+- [x] Arranque ligero en Mi Box 2 GB: `Semaphore(1)`, timeout 30 s/artista y sin scrape HTML en la TV.
 - [x] Salto automático al terminar (`STATE_ENDED`).
 - [x] Modo secuencial + **botón «Aleatorio»** (aleatorio entre todas, sin repetir la actual).
 - [x] Auto-actualización desde **GitHub Releases** (botón «Actualizar», `REQUEST_INSTALL_PACKAGES`, confirmación del usuario).
