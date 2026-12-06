@@ -17,6 +17,9 @@ export type Song = {
   uploader?: string;
   url?: string;
   publishedAtMillis?: number | null;
+  /** youtube-innertube | youtube-watch | youtube-api | year (solo año del shelf). */
+  dateSource?: string | null;
+  publishedYear?: number | null;
   durationSeconds?: number;
   isNew?: boolean;
   order?: number;

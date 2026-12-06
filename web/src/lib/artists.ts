@@ -68,6 +68,8 @@ function parseSongs(value: unknown, artistName: string): Song[] {
         uploader: asText(o.uploader),
         url: asText(o.url) ?? `https://music.youtube.com/watch?v=${videoId}`,
         publishedAtMillis: typeof o.publishedAtMillis === "number" ? o.publishedAtMillis : null,
+        dateSource: asText(o.dateSource) ?? null,
+        publishedYear: typeof o.publishedYear === "number" ? o.publishedYear : null,
         durationSeconds: typeof o.durationSeconds === "number" ? o.durationSeconds : -1,
         isNew: o.isNew === true,
         order: typeof o.order === "number" ? o.order : undefined,

@@ -38,8 +38,8 @@ const canonicalChannelId = (raw) => {
 
 const httpGet = async (url) => {
   try {
-    const resp = await fetch(url, { headers: { "User-Agent": UA } });
-    if (!resp.ok) { console.log(`fetchPublishDate http=${resp.status} videoId=${videoId}`); return null; }
+    const resp = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
+    if (!resp.ok) return null;
     return await resp.text();
   } catch { return null; }
 };
@@ -113,7 +113,7 @@ const resolveSingleTrack = async (browseId) => {
 };
 
 
-const parsePublishJson = (json, videoId) => {
+const parsePublishJson = (json) => {
   const micro = json.microformat?.playerMicroformatRenderer;
   const raw = micro?.publishDate || micro?.uploadDate
     || json.videoDetails?.publishDate || json.videoDetails?.uploadDate
@@ -124,35 +124,85 @@ const parsePublishJson = (json, videoId) => {
   return Number.isNaN(ms) ? null : ms;
 };
 
-const fetchPublishDate = async (videoId) => {
-  if (!videoId) return null;
+const isYearPlaceholder = (ms) => {
+  if (ms == null) return false;
+  const d = new Date(ms);
+  return d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0
+    && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+};
+
+const fetchViaInnertube = async (videoId) => {
   const url = `https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8`;
   const body = JSON.stringify({
-    context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "es", gl: "ES" } },
+    context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "en", gl: "US" } },
     videoId,
   });
-  // 1) curl (local funciona; Node fetch en CI a veces no recibe microformat)
   try {
     const { stdout } = await execFileAsync("curl", [
-      "-sS", "-X", "POST", url,
+      "-sS", "-m", "12", "-X", "POST", url,
       "-H", "Content-Type: application/json",
       "-H", `User-Agent: ${UA}`,
       "-d", body,
-    ], { maxBuffer: 10 * 1024 * 1024 });
-    const ms = parsePublishJson(JSON.parse(stdout || "{}"), videoId);
-    if (ms != null) return ms;
-  } catch (e) { /* siguiente */ }
-  // 2) Node fetch
+    ], { timeout: 20000, maxBuffer: 10 * 1024 * 1024 });
+    return parsePublishJson(JSON.parse(stdout || "{}"));
+  } catch { return null; }
+};
+
+const fetchViaWatch = async (videoId) => {
   try {
-    const resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": UA }, body });
-    if (resp.ok) {
+    const { stdout } = await execFileAsync("curl", [
+      "-sL", "-m", "25", "-A", UA,
+      `https://www.youtube.com/watch?v=${videoId}`,
+    ], { timeout: 35000, maxBuffer: 20 * 1024 * 1024 });
+    const html = String(stdout || "");
+    const m = html.match(/"publishDate":"([^"]+)"/) || html.match(/"uploadDate":"([^"]+)"/);
+    if (!m) return null;
+    const ms = Date.parse(m[1]);
+    return Number.isNaN(ms) ? null : ms;
+  } catch { return null; }
+};
+
+// Fecha de creación/publicación EN YOUTUBE (no addedAt/lastChecked).
+const fetchPublishDate = async (videoId) => {
+  const viaInnertube = await fetchViaInnertube(videoId);
+  if (viaInnertube != null) return { publishedAtMillis: viaInnertube, dateSource: "youtube-innertube" };
+  const viaWatch = await fetchViaWatch(videoId);
+  if (viaWatch != null) return { publishedAtMillis: viaWatch, dateSource: "youtube-watch" };
+  return { publishedAtMillis: null, dateSource: null };
+};
+
+// Opcional: YOUTUBE_DATA_API_KEY (secret) -> fecha exacta oficial en lote.
+const fetchPublishDatesViaDataApi = async (ids) => {
+  const map = new Map();
+  const key = process.env.YOUTUBE_DATA_API_KEY;
+  if (!key || !ids.length) return map;
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    try {
+      const resp = await fetch(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${chunk.join(",")}&key=${key}`,
+        { signal: AbortSignal.timeout(20000) },
+      );
+      if (!resp.ok) { console.log(`dataApi http=${resp.status}`); continue; }
       const json = await resp.json();
-      const ms = parsePublishJson(json, videoId);
-      if (ms != null) return ms;
-      console.log(`fetchPublishDate no raw videoId=${videoId} keys=${Object.keys(json).join(",")}`);
+      for (const item of json.items || []) {
+        const ms = Date.parse(item.snippet?.publishedAt || "");
+        if (!Number.isNaN(ms)) map.set(item.id, ms);
+      }
+    } catch { /* siguiente lote */ }
+  }
+  return map;
+};
+
+const mapWithConcurrency = async (items, limit, fn) => {
+  let idx = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length || 1)) }, async () => {
+    while (idx < items.length) {
+      const cur = items[idx++];
+      await fn(cur);
     }
-  } catch { /* ignore */ }
-  return null;
+  });
+  await Promise.all(workers);
 };
 
 const fetchSingles = async (artist, limit = MAX) => {
@@ -202,11 +252,42 @@ for (const [id, artist] of Object.entries(artists)) {
   // si el scrape falla, NO borramos lo guardado
   const merged = (latest.length ? latest : existing).slice(0, MAX);
 
-  // fecha real → orden cronológico de salida (más reciente → más vieja).
+  // Fecha de creación/publicación EN YOUTUBE (`publishedAtMillis`), NO
+  // addedAt/lastChecked. Si solo se conoce el año del shelf: placeholder 1-ene
+  // con dateSource=year (la web muestra solo el año) y se reintenta la exacta.
+  // Reutilizar fecha exacta ya guardada (mismo videoId) para no volver a pedirla.
+  const existingById = new Map(existing.map((s) => [s.videoId || s.id, s]));
   for (const s of merged) {
-    if (s.publishedAtMillis == null) s.publishedAtMillis = await fetchPublishDate(s.videoId);
-    if (s.publishedAtMillis == null && s.year) s.publishedAtMillis = Date.UTC(s.year, 0, 1);
+    const prev = existingById.get(s.videoId);
+    if (prev?.publishedAtMillis != null && !isYearPlaceholder(prev.publishedAtMillis)) {
+      s.publishedAtMillis = prev.publishedAtMillis;
+      s.dateSource = prev.dateSource ?? "youtube";
+      s.year = s.year ?? prev.publishedYear ?? null;
+    }
   }
+
+  const needsExact = merged.filter(
+    (s) => s.publishedAtMillis == null || isYearPlaceholder(s.publishedAtMillis),
+  );
+  const apiDates = needsExact.length
+    ? await fetchPublishDatesViaDataApi(needsExact.map((s) => s.videoId))
+    : new Map();
+  await mapWithConcurrency(needsExact, 4, async (s) => {
+    if (apiDates.has(s.videoId)) {
+      s.publishedAtMillis = apiDates.get(s.videoId);
+      s.dateSource = "youtube-api";
+      return;
+    }
+    const exact = await fetchPublishDate(s.videoId);
+    if (exact.publishedAtMillis != null) {
+      s.publishedAtMillis = exact.publishedAtMillis;
+      s.dateSource = exact.dateSource;
+    } else if (s.year) {
+      s.publishedAtMillis = Date.UTC(s.year, 0, 1);
+      s.dateSource = "year";
+    }
+    // si no: conserva placeholder/null anterior
+  });
   merged.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
 
   const newVideoIds = latest.filter((s) => !existingIds.has(s.videoId)).map((s) => s.videoId).slice(0, MAX);
@@ -218,6 +299,8 @@ for (const [id, artist] of Object.entries(artists)) {
     uploader: name,
     url: s.url || `https://music.youtube.com/watch?v=${s.videoId}`,
     publishedAtMillis: s.publishedAtMillis ?? null,
+    dateSource: s.dateSource ?? null,
+    publishedYear: s.year ?? (s.publishedAtMillis ? new Date(s.publishedAtMillis).getUTCFullYear() : null),
     durationSeconds: s.durationSeconds ?? -1,
     isNew: newVideoIds.includes(s.videoId),
     // `songs[0]` = primera para el artista

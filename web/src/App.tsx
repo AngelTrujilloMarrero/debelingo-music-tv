@@ -64,6 +64,18 @@ export default function App() {
     return rows;
   }, [artists]);
 
+  // Fecha de creación EN YOUTUBE. Si solo hay año (placeholder 1-ene / dateSource=year),
+  // se muestra solo el año, no un 1 de enero inventado.
+  const formatSongDate = (song: { publishedAtMillis?: number | null; dateSource?: string | null; publishedYear?: number | null }) => {
+    if (!song.publishedAtMillis) return song.publishedYear ? String(song.publishedYear) : "sin fecha";
+    const d = new Date(song.publishedAtMillis);
+    const isPlaceholder =
+      song.dateSource === "year" ||
+      (d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0);
+    if (isPlaceholder) return String(song.publishedYear ?? d.getUTCFullYear());
+    return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
   async function handleAdd(input: ArtistInput) {
     const browseId = input.browseId?.trim();
     const duplicate =
@@ -188,7 +200,7 @@ export default function App() {
                   <span className="muted">· {song.artistName}</span>
                   {song.isNew && <span className="chip chip-ok">nueva</span>}
                   <span className="song-date">
-                    {song.publishedAtMillis ? new Date(song.publishedAtMillis).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "sin fecha"}
+                    {formatSongDate(song)}
                   </span>
                 </li>
               ))}
