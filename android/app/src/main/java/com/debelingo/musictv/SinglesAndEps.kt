@@ -28,16 +28,31 @@ object SinglesAndEps {
     data class Single(val name: String, val browseId: String, val year: Int?)
 
     fun fetchSingles(artist: Artist, limit: Int = 30): List<Single> {
-        val channelId = artist.browseId ?: YtMusic.channelIdFromUrl(artist.url) ?: return emptyList()
-        val url = "https://music.youtube.com/channel/$channelId?hl=es"
-        val html = httpGet(url) ?: return emptyList()
-        val data = extractInitialData(html) ?: return emptyList()
-        return parseSingles(data, limit)
+        val channelId = YtMusic.canonicalChannelId(artist.browseId)
+            ?: YtMusic.channelIdFromUrl(artist.url)
+            ?: return emptyList()
+
+        // YouTube Music: shelf/sección «Singles y EPs» organizada por novedad.
+        // `MPADUC…` es el browseId de esa sección; `MPADUC…?params=ggMIegYIAhoCAQI%3D`
+        // es el destino de «Más». También funciona la página `/channel/UC…`.
+        val mpad = if (channelId.startsWith("MPAD")) channelId else "MPAD$channelId"
+        val urls = listOf(
+            "https://music.youtube.com/browse/$mpad?params=ggMIegYIAhoCAQI%3D",
+            "https://music.youtube.com/browse/$mpad?hl=es",
+            "https://music.youtube.com/channel/$channelId?hl=es",
+        )
+        for (url in urls) {
+            val html = httpGet(url) ?: continue
+            val data = extractInitialData(html) ?: continue
+            val parsed = parseSingles(data, limit)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
     }
 
     /** Convierte la lista «Singles y EPs» en canciones reproducibles (videoId). */
     fun songsForArtist(artist: Artist, limit: Int = 30): List<SongHit> {
-        val singles = fetchSingles(artist, minOf(limit, 8))
+        val singles = fetchSingles(artist, limit)
         val hits = singles.mapNotNull { single ->
             val videoId = resolveSingleTrack(single.browseId) ?: return@mapNotNull null
             SongHit(

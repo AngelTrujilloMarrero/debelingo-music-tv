@@ -43,7 +43,7 @@ object YtMusic {
         extractor.fetchPage()
 
         val items = extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
-        val selectedChannelId = channelId?.trim()?.takeIf { it.isNotBlank() }
+        val selectedChannelId = canonicalChannelId(channelId)
 
         // Si la web guardó el canal (UC…), FILTRO ESTRICTO por ese canal.
         // Antes `fromChannel.ifEmpty { items }` caía a resultados sin filtrar →
@@ -90,19 +90,42 @@ object YtMusic {
      * deduplicadas por videoId. (La fecha se añade luego en QueueBuilder.)
      */
     fun songsForArtist(artist: Artist, limit: Int = 30): List<SongHit> {
-        // Fuente: búsqueda MUSIC_SONGS en YouTube Music filtrada por canal.
-        // (SinglesAndEps extrae el shelf «Singles y EPs»; ver docs. La
-        // ordenación final por publishDate real la hace QueueBuilder.)
+        val channelId = canonicalChannelId(artist.browseId)
+            ?: channelIdFromUrl(artist.url)
+            ?: channelIdFromUrl(artist.browseId)
+
+        // 1) PRIMERO: sección «Singles y EPs» del canal correcto
+        //    (`music.youtube.com/channel/UC…`, `/browse/MPADUC…`, `MPADUC…`).
+        //    No mezcla homónimos. SinglesAndEps preserva orden por novedad y
+        //    QueueBuilder ordena por `publishDate` real vía Innertube.
+        if (channelId != null) {
+            val singles = runCatching {
+                SinglesAndEps.songsForArtist(artist.copy(browseId = channelId), limit = limit)
+            }.getOrDefault(emptyList())
+            if (singles.isNotEmpty()) return singles.take(limit)
+        }
+
+        // 2) Fallback ESTRICTO (no `ifEmpty{items}`): búsqueda MUSIC_SONGS
+        //    filtrada por canal; si no hay match, no aporta canciones.
         return searchSongs(
             artistName = artist.name,
             limit = limit,
-            channelId = artist.browseId ?: channelIdFromUrl(artist.url),
+            channelId = channelId,
         )
     }
 
-    fun channelIdFromUrl(url: String?): String? {
-        if (url.isNullOrBlank()) return null
-        Regex("/channel/(UC[A-Za-z0-9_-]+)").find(url)?.let { return it.groupValues[1] }
+    fun channelIdFromUrl(url: String?): String? = canonicalChannelId(url)
+
+    /** `UC…`, `MPADUC…`, `/channel/UC…`, `/browse/MPADUC…`, `MPADUC…?params=…` → `UC…`. */
+    fun canonicalChannelId(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        // Canal MPADUC → UC (MPAD + UC + 22). No confundir `MPADUC` con `MPREb_`.
+        Regex("MPAD(UC[A-Za-z0-9_-]{22})").find(value)?.let { return it.groupValues[1] }
+        Regex("(?:/channel/|/browse/|^)(UC[A-Za-z0-9_-]{22})").find(value)?.let { return it.groupValues[1] }
+        // Compatibilidad con IDs no-22 que ya funcionaban.
+        Regex("MPAD(UC[A-Za-z0-9_-]+)").find(value)?.let { return it.groupValues[1] }
+        Regex("(?:/channel/|/browse/|^)(UC[A-Za-z0-9_-]+)").find(value)?.let { return it.groupValues[1] }
+        if (value.startsWith("MPADUC")) return "UC" + value.removePrefix("MPADUC").substringBefore('?')
         return null
     }
 

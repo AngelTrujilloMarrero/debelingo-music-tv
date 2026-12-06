@@ -114,6 +114,12 @@ private fun PlayerScreen() {
         return n
     }
 
+    fun prevIndex(current: Int): Int {
+        val size = queueRef.value.size
+        if (size <= 1) return current
+        return current - 1  // `playIndex` envuelve con modulo; no hay historial de shuffle
+    }
+
     fun playIndex(target: Int) {
         scope.launch {
             val q = queue
@@ -317,6 +323,11 @@ private fun PlayerScreen() {
                                 onClick = { if (isPlaying) player.pause() else player.play() },
                                 enabled = current != null && !working,
                             ) { Text(if (isPlaying) "Pausa" else "Seguir") }
+
+                            TvButton(
+                                onClick = { playIndex(prevIndex(indexRef.value)) },
+                                enabled = current != null,
+                            ) { Text("Anterior") }
 
                             TvButton(
                                 // No desactivar mientras `working`: en Android TV
