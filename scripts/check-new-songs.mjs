@@ -42,7 +42,7 @@ const httpGet = async (url) => {
 };
 
 const extractInitialData = (html) => {
-  const pushIdx = html.indexOf("initialData.push");
+  const pushIdx = html.lastIndexOf("initialData.push");
   const searchFrom = pushIdx >= 0 ? pushIdx : 0;
   for (const from of [searchFrom, 0]) {
     let dataIdx = html.indexOf("data:", from);

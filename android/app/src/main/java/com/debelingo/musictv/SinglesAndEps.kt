@@ -77,7 +77,7 @@ object SinglesAndEps {
     fun extractInitialData(html: String): String? {
         // YouTube: initialData.push({path..., data:'...'}) / data:"..." /
         // data:\x27...\x27 / data:\x22...\x22 ANTES de YTMUSIC_INITIAL_DATA.
-        val pushIdx = html.indexOf("initialData.push")
+        val pushIdx = html.lastIndexOf("initialData.push")
         val searchFrom = if (pushIdx >= 0) pushIdx else 0
         for (from in listOf(searchFrom, 0)) {
             extractDataString(html, from)?.let { return it }
