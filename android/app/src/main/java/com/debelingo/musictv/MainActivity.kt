@@ -1,5 +1,7 @@
 package com.debelingo.musictv
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -72,6 +74,13 @@ private fun PlayerScreen() {
     var status by remember { mutableStateOf("Comprobando novedades…") }
     var working by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(false) }
+    // Modo aleatorio: siguiente canción al azar entre todas las de la cola.
+    var aleatorio by remember { mutableStateOf(false) }
+
+    // Auto-actualización (estilo PerenkeGain): GitHub Releases + instalar APK.
+    var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
+    var updating by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
 
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -88,9 +97,20 @@ private fun PlayerScreen() {
     // Valores actuales para usar dentro de listeners no-composables.
     val queueRef = rememberUpdatedState(queue)
     val indexRef = rememberUpdatedState(index)
+    val aleatorioRef = rememberUpdatedState(aleatorio)
 
     // suspend fun no se puede usar como método local referenciado dentro de listener;
     // la lógica de reproducción se expone con corrutinas.
+    // Siguiente índice: secuencial o aleatorio entre todas (`aleatorio`).
+    fun nextIndex(current: Int): Int {
+        val size = queueRef.value.size
+        if (size <= 1) return current
+        if (!aleatorioRef.value) return current + 1
+        var n = kotlin.random.Random.nextInt(size)
+        if (n == ((current % size) + size) % size) n = (n + 1) % size // evitar repetir la actual
+        return n
+    }
+
     fun playIndex(target: Int) {
         scope.launch {
             val q = queue
@@ -123,8 +143,8 @@ private fun PlayerScreen() {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    // Autoavance a la siguiente.
-                    playIndex(indexRef.value + 1)
+                    // Autoavance a la siguiente (secuencial o aleatorio).
+                    playIndex(nextIndex(indexRef.value))
                 }
             }
 
@@ -145,6 +165,11 @@ private fun PlayerScreen() {
     }
 
     // Arranque: leer artistas, hacer el check de novedades y construir la cola.
+    // Auto-actualización al arrancar (no bloquea la UI; fallos se ignoran).
+    LaunchedEffect(Unit) {
+        updateInfo = runCatching { UpdateChecker.fetchLatest() }.getOrNull()
+    }
+
     LaunchedEffect(Unit) {
         loading = true
         val result = withContext(Dispatchers.IO) {
@@ -198,6 +223,51 @@ private fun PlayerScreen() {
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Banner de auto-actualización (estilo PerenkeGain).
+                updateInfo?.takeIf { it.available }?.let { info ->
+                    Text(
+                        text = "Nueva versión disponible: v${info.latestVersion}",
+                        color = Color(0xFFC4B5FD),
+                        fontSize = 13.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = {
+                                val asset = info.apkAsset
+                                if (asset == null) {
+                                    // Sin APK adjunto: abrir la página del Release.
+                                    info.releaseUrl?.let { url ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    scope.launch {
+                                        updating = true
+                                        updateMessage = null
+                                        val result = UpdateManager.downloadAndInstall(context, asset)
+                                        updating = false
+                                        updateMessage = when (result) {
+                                            UpdateManager.UpdateResult.LaunchedInstaller ->
+                                                "Instalador abierto: confirma para actualizar."
+                                            UpdateManager.UpdateResult.NeedUnknownSourcesPermission ->
+                                                "Permite «apps desconocidas» y vuelve a pulsar Actualizar."
+                                            is UpdateManager.UpdateResult.Failed ->
+                                                "No se pudo actualizar: ${result.message}"
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !updating,
+                        ) { Text(if (updating) "Actualizando…" else "Actualizar") }
+                    }
+                    updateMessage?.let { Text(it, color = Color(0xFF9A9AA8), fontSize = 12.sp) }
+                    Spacer(Modifier.height(12.dp))
+                }
+
                 when {
                     loading -> CircularProgressIndicator(color = Color(0xFF8B7CFF))
 
@@ -250,9 +320,14 @@ private fun PlayerScreen() {
                                 // perder `enabled` pierde el foco y el botón
                                 // parece que "no funciona". Usar `indexRef`
                                 // evita leer un `index` obsoleto.
-                                onClick = { playIndex(indexRef.value + 1) },
+                                onClick = { playIndex(nextIndex(indexRef.value)) },
                                 enabled = current != null,
                             ) { Text("Siguiente") }
+
+                            Button(
+                                onClick = { aleatorio = !aleatorio },
+                                enabled = current != null,
+                            ) { Text(if (aleatorio) "Aleatorio ✓" else "Aleatorio") }
                         }
                     }
                 }
