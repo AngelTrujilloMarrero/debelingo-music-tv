@@ -246,8 +246,12 @@ private fun PlayerScreen() {
                             ) { Text(if (isPlaying) "Pausa" else "Seguir") }
 
                             Button(
-                                onClick = { playIndex(index + 1) },
-                                enabled = current != null && !working,
+                                // No desactivar mientras `working`: en Android TV
+                                // perder `enabled` pierde el foco y el botón
+                                // parece que "no funciona". Usar `indexRef`
+                                // evita leer un `index` obsoleto.
+                                onClick = { playIndex(indexRef.value + 1) },
+                                enabled = current != null,
                             ) { Text("Siguiente") }
                         }
                     }
