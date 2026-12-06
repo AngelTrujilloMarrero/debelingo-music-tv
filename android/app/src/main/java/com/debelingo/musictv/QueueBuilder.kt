@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Construye la cola de [TOTAL] canciones.
@@ -19,14 +21,21 @@ import kotlinx.coroutines.coroutineScope
 object QueueBuilder {
     const val TOTAL = 100
     private const val PER_ARTIST = 30
+    private const val ARTIST_CONCURRENCY = 4
 
     suspend fun build(artists: List<Artist>, total: Int = TOTAL): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
-        val perArtist = mutableListOf<List<Track>>()
-        for (artist in artists) {
-            perArtist += artistTracks(artist)
-        }
+        // Artistas en paralelo con tope de concurrencia (antes secuencial →
+        // arranque lento con >10 artistas). Las canciones siguen secuenciales
+        // por artista (`artistTracks`) para no saturar red ni reventar memoria
+        // (fix OOM previo). `Semaphore` limita cuántos artistas a la vez.
+        val limiter = Semaphore(ARTIST_CONCURRENCY)
+        val perArtist = artists
+            .map { artist ->
+                async(Dispatchers.IO) { limiter.withPermit { artistTracks(artist) } }
+            }
+            .awaitAll()
 
         val available = perArtist
             .filter { it.isNotEmpty() }
