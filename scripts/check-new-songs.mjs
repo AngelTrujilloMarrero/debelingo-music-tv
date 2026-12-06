@@ -108,6 +108,28 @@ const resolveSingleTrack = async (browseId) => {
   return decoded.match(/"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"/)?.[1] || null;
 };
 
+
+const fetchPublishDate = async (videoId) => {
+  if (!videoId) return null;
+  try {
+    const resp = await fetch(`https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": UA },
+      body: JSON.stringify({
+        context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "es", gl: "ES" } },
+        videoId,
+      }),
+    });
+    if (!resp.ok) return null;
+    const json = await resp.json();
+    const micro = json.microformat?.playerMicroformatRenderer;
+    const raw = micro?.publishDate || micro?.uploadDate;
+    if (!raw) return null;
+    const ms = Date.parse(raw);
+    return Number.isNaN(ms) ? null : ms;
+  } catch { return null; }
+};
+
 const fetchSingles = async (artist, limit = MAX) => {
   const channelId = canonicalChannelId(artist.browseId || artist.channelId) || canonicalChannelId(artist.url);
   if (!channelId) return [];
@@ -154,6 +176,13 @@ for (const [id, artist] of Object.entries(artists)) {
 
   // si el scrape falla, NO borramos lo guardado
   const merged = (latest.length ? latest : existing).slice(0, MAX);
+
+  // fecha real → orden cronológico de salida (más reciente → más vieja).
+  for (const s of merged) {
+    if (s.publishedAtMillis == null) s.publishedAtMillis = await fetchPublishDate(s.videoId);
+  }
+  merged.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
+
   const newVideoIds = latest.filter((s) => !existingIds.has(s.videoId)).map((s) => s.videoId).slice(0, MAX);
 
   const songs = merged.map((s, i) => ({

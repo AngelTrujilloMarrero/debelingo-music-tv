@@ -9,6 +9,17 @@ type Props = {
   onDelete: (artist: Artist) => Promise<void>;
 };
 
+function formatSongDate(timestamp?: number | null): string | null {
+  if (!timestamp) return null;
+  try {
+    return new Date(timestamp).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+  } catch { return null; }
+}
+
+function sortedSongs(artist: Artist) {
+  return [...(artist.songs ?? [])].sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0)).slice(0, 10);
+}
+
 function formatDate(timestamp?: number): string | null {
   if (!timestamp) return null;
   try {
@@ -73,6 +84,28 @@ export function ArtistRow({ artist, busy, onSave, onDelete }: Props) {
         )}
 
         {added && <span className="artist-date">Añadido el {added}</span>}
+
+        {/* Canciones guardadas (máx. 10): más reciente → más vieja. */}
+        {sortedSongs(artist).length > 0 ? (
+          <ol className="artist-songs">
+            {sortedSongs(artist).map((song, i) => (
+              <li key={song.videoId} className="artist-song">
+                <span className="song-order">{i + 1}</span>
+                {song.url ? (
+                  <a href={song.url} target="_blank" rel="noreferrer">{song.title}</a>
+                ) : (
+                  <span>{song.title}</span>
+                )}
+                {song.isNew && <span className="chip chip-ok">nueva</span>}
+                {formatSongDate(song.publishedAtMillis) && (
+                  <span className="song-date">{formatSongDate(song.publishedAtMillis)}</span>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <span className="artist-ref warn">Sin canciones guardadas todavía.</span>
+        )}
       </div>
 
       <div className="artist-actions">

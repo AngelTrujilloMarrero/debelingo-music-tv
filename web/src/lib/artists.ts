@@ -9,7 +9,8 @@ import {
   type Unsubscribe,
 } from "firebase/database";
 import { db } from "../firebase";
-import type { Artist, ArtistInput } from "../types";
+import type { Artist, ArtistInput, Song } from "../types";
+import { latestReleaseMillis } from "../types";
 
 const artistsRef = () => ref(db, "artists");
 
@@ -40,7 +41,42 @@ function normalizeArtist(id: string, raw: unknown): Artist | null {
     url: asText(value.url),
     addedAt: asNumber(value.addedAt),
     updatedAt: asNumber(value.updatedAt),
+    songs: parseSongs(value.songs, name),
+    newVideoIds: parseStringList(value.newVideoIds),
+    lastChecked: asNumber(value.lastChecked),
   };
+}
+
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === "string" && v.trim() !== "").slice(0, 10);
+}
+
+function parseSongs(value: unknown, artistName: string): Song[] {
+  if (!Array.isArray(value)) return [];
+  const songs: Song[] = value
+    .map((raw): Song | null => {
+      if (!raw || typeof raw !== "object") return null;
+      const o = raw as Record<string, unknown>;
+      const videoId = asText(o.videoId) ?? asText(o.id);
+      const title = asText(o.title) ?? asText(o.name);
+      if (!videoId || !title) return null;
+      return {
+        videoId,
+        title,
+        artist: asText(o.artist) ?? artistName,
+        uploader: asText(o.uploader),
+        url: asText(o.url) ?? `https://music.youtube.com/watch?v=${videoId}`,
+        publishedAtMillis: typeof o.publishedAtMillis === "number" ? o.publishedAtMillis : null,
+        durationSeconds: typeof o.durationSeconds === "number" ? o.durationSeconds : -1,
+        isNew: o.isNew === true,
+        order: typeof o.order === "number" ? o.order : undefined,
+      };
+    })
+    .filter((s): s is Song => s !== null);
+  // cronológico de salida: más reciente → más vieja. `songs[0]` primero.
+  songs.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
+  return songs.slice(0, 10);
 }
 
 export function listenArtists(
@@ -59,9 +95,12 @@ export function listenArtists(
       const artists = Object.entries(value)
         .map(([id, raw]) => normalizeArtist(id, raw))
         .filter((artist): artist is Artist => artist !== null)
-        .sort((a, b) =>
-          a.name.localeCompare(b.name, "es", { sensitivity: "base" }),
-        );
+        // cronológico de salida: más reciente → más vieja; sin fecha al final.
+        .sort((a, b) => {
+          const d = latestReleaseMillis(b) - latestReleaseMillis(a);
+          if (d !== 0) return d;
+          return a.name.localeCompare(b.name, "es", { sensitivity: "base" });
+        });
 
       onData(artists);
     },
