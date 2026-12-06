@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.8**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.2.9**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > de 100 canciones con reparto proporcional por artista y orden por novedad**
 > (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
@@ -57,7 +57,7 @@ debelingo-music-tv/
 │   │   ├── QueueBuilder.kt        cola de 100, reparto proporcional, paralelo
 │   │   ├── YtMusic.kt             búsqueda y resolución de audio
 │   │   ├── Innertube.kt           fecha de publicación por canción
-│   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» (no enganchado aún)
+│   │   ├── SinglesAndEps.kt       shelf «Singles y EPs» del canal (prioridad en songsForArtist)
 │   │   ├── OkHttpDownloader.kt    Downloader de NewPipe sobre OkHttp
 │   │   ├── UpdateChecker.kt       auto-actualización: GitHub Releases API
 │   │   ├── UpdateManager.kt       descarga APK + instalación (PackageInstaller)
@@ -254,7 +254,7 @@ auto-reemplazo de PerenkeGain en escritorio.
 - **`versionCode` debe ser mayor** que el instalado y **`versionName` mayor**. Una
   sola fuente; CI inyecta **`-PappVersionName` / `-PappVersionCode`** desde el
   tag. `vX.Y.Z` → `versionName=X.Y.Z`, `versionCode=major*10000+minor*100+patch`
-  (creciente). App `versionCode=208`, `versionName=0.2.8`.
+  (creciente). App `versionCode=209`, `versionName=0.2.9`.
 - **Misma firma en todas las releases**. Keystore estable
   `android/app/debug.keystore` (personal/test, **no Google Play**; no es secreto
   de producción). (Para producción, keystore release por secretos, como
@@ -283,6 +283,30 @@ exacta se completa con `scripts/backfill-publish-dates.mjs` en local
 (`DRY_RUN=1` para probar) o añadiendo el secreto `YOUTUBE_DATA_API_KEY`
 (YouTube Data API v3, fecha oficial en lote). Verificado en Firebase:
 225 canciones con fecha exacta `youtube-innertube`.
+
+**¿Se ejecuta solo todos los días?** Sí, está configurado así:
+`schedule: cron "0 6 * * *"` (06:00 UTC) en la rama `main`, que es donde
+vive el workflow; también se puede lanzar a mano (`workflow_dispatch`).
+Caveats honestos de GitHub Actions: la hora programada puede retrasarse, y
+en repos públicos GitHub **desactiva los schedules tras 60 días sin
+actividad** (si un día no corre, reactivarlo en la pestaña *Actions*). El
+cron sí guarda novedades/songs a diario, pero la **fecha exacta** de las
+canciones nuevas puede quedar en `dateSource=year` hasta pasar el backfill
+local o configurar la clave oficial:
+
+```bash
+# Backfill local (IP residencial; no imprime secretos):
+export FIREBASE_SERVICE_ACCOUNT_JSON="$(cat ~/Downloads/*musicarecienteverbena*firebase-adminsdk*.json)"
+export FIREBASE_DATABASE_URL="https://musicarecienteverbena-default-rtdb.europe-west1.firebasedatabase.app"
+DRY_RUN=1 node scripts/backfill-publish-dates.mjs   # probar
+node scripts/backfill-publish-dates.mjs             # escribir solo `songs`
+
+# Fecha exacta automática en el cron (opcional):
+# Google Cloud (proyecto musicarecienteverbena) -> APIs y servicios ->
+# YouTube Data API v3 -> Habilitar -> Credenciales -> Crear clave de API
+# (restringirla a esa API) y guardarla como secreto del repo:
+gh secret set YOUTUBE_DATA_API_KEY
+```
 
 > **Sonido (nota honesta):** `onIsPlayingChanged=true`/`AudioTrack` no garantizan
 > audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS`, `onPlayerError` **no
@@ -338,7 +362,8 @@ actual; autoavance respeta el modo), siempre sobre la cola de 100.
 - [x] Modo secuencial + **botón «Aleatorio»** (aleatorio entre todas, sin repetir la actual).
 - [x] Auto-actualización desde **GitHub Releases** (botón «Actualizar», `REQUEST_INSTALL_PACKAGES`, confirmación del usuario).
 - [x] CI que publica **GitHub Releases** con APK en tag `v*` (`.github/workflows/release.yml`).
-- [ ] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist`.
+- [x] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist` y al cron `new-songs`.
+- [x] Fecha de creación en YouTube (`publishedAtMillis`) separada de `addedAt`/`lastChecked`; backfill local verificado (225 exactas).
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
 - [ ] Reintento/auto-advance en `onPlayerError` y cabeceras HTTP de stream (ver nota de sonido).
 - [ ] Caché local de la cola para arranques rápidos.
