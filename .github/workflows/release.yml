@@ -18,12 +18,27 @@ jobs:
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SM" --licenses
           "$SM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-      # APK debug: instalable para probar en Android TV sin keystore.
-      # (El APK de release quedaría sin firmar salvo que se inyecte un keystore.)
+      # Versión única desde el tag vX.Y.Z. versionCode creciente (Android exige
+      # mayor para actualizar): major*10000 + minor*100 + patch.
+      - name: Version from tag
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          IFS='.' read -r MAJ MIN PAT <<< "$TAG"
+          MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
+          PAT="${PAT%%[!0-9]*}"; MIN="${MIN%%[!0-9]*}"; MAJ="${MAJ%%[!0-9]*}"
+          VC=$(( ${MAJ:-0}*10000 + ${MIN:-0}*100 + ${PAT:-0} ))
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+          echo "code=$VC" >> "$GITHUB_OUTPUT"
+      # assembleRelease + firma ESTABLE (android/app/debug.keystore trackeado;
+      # personal/test, no Play). Auto-actualización exige misma firma + versionCode mayor.
       - name: APK
-        run: cd android && ./gradlew assembleDebug --no-daemon
+        run: |
+          cd android && ./gradlew assembleRelease --no-daemon \
+            -PappVersionName="${{ steps.version.outputs.name }}" \
+            -PappVersionCode="${{ steps.version.outputs.code }}"
       - name: Artefacto
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/debelingo-music-tv-android.apk"
+        run: cp android/app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/debelingo-music-tv-android.apk"
       - uses: softprops/action-gh-release@v2
         with:
           files: debelingo-music-tv-android.apk

@@ -8,17 +8,38 @@ android {
     namespace = "com.debelingo.musictv"
     compileSdk = 35
 
+    // Una sola fuente de versión; CI inyecta -PappVersionName / -PappVersionCode
+    // (tag vX.Y.Z → versionName=X.Y.Z, versionCode=major*10000+minor*100+patch).
+    val appVersionName = providers.gradleProperty("appVersionName").orElse("0.2.1").get()
+    val appVersionCode = providers.gradleProperty("appVersionCode").orElse("201").get().toInt()
+
     defaultConfig {
         applicationId = "com.debelingo.musictv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    // Firma ESTABLE para auto-actualización: Android solo actualiza si la nueva
+    // APK tiene MAYOR versionCode y la MISMA firma. Keystore de debug/test
+    // trackeado (no es secreto de producción; no publicar en Play).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

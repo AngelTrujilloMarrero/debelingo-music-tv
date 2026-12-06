@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.0**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.2.1**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > de 100 canciones con reparto proporcional por artista y orden por novedad**
 > (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
@@ -229,14 +229,15 @@ chmod +x "$HOME/Desktop/DeBelingo Music TV.command"
 
 ### GitHub Releases + auto-actualización
 
-`.github/workflows/release.yml` (como **PerenkeGain**): en **tag `v*`**,
-`permissions: contents: write`, JDK 17, `sdkmanager`, `assembleDebug`, adjunta
-**`debelingo-music-tv-android.apk`** con `softprops/action-gh-release@v2` +
-notas. **No commitea el binario** (`*.apk` ignorado). Crear release:
+`.github/workflows/release.yml` (como **PerenkeGain**): en **tag `vX.Y.Z`**,
+`permissions: contents: write`, JDK 17, `sdkmanager`, **`assembleRelease`**,
+adjunta **`debelingo-music-tv-android.apk`** con `softprops/action-gh-release@v2`
++ notas. **No commitea el APK** (`*.apk` ignorado); **sí commitea un keystore
+estable** `android/app/debug.keystore`. Crear release:
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0   # dispara CI y crea el Release
-# o: gh release create v0.2.0 android/app/build/outputs/apk/debug/app-debug.apk
+git tag v0.2.1 && git push origin v0.2.1   # dispara CI y crea el Release
+# o: gh release create v0.2.1 android/app/build/outputs/apk/release/app-release.apk
 ```
 
 **Auto-actualización desde la propia app** (`UpdateChecker` + `UpdateManager`,
@@ -247,7 +248,22 @@ disponible» + «Actualizar»**; descarga el APK y abre el instalador con
 `ACTION_VIEW` + `FileProvider` + **`REQUEST_INSTALL_PACKAGES`**. **Android no
 instala silenciosamente**: pide **confirmación** y, si hace falta,
 «apps desconocidas» (`ACTION_MANAGE_UNKNOWN_APP_SOURCES`); no es el
-auto-reemplazo de PerenkeGain en escritorio. `versionCode=2`, `versionName=0.2.0`.
+auto-reemplazo de PerenkeGain en escritorio.
+
+**Para que la actualización instale, no basta con detectar la versión**:
+- **`versionCode` debe ser mayor** que el instalado y **`versionName` mayor**. Una
+  sola fuente; CI inyecta **`-PappVersionName` / `-PappVersionCode`** desde el
+  tag. `vX.Y.Z` → `versionName=X.Y.Z`, `versionCode=major*10000+minor*100+patch`
+  (creciente). App `versionCode=201`, `versionName=0.2.1`.
+- **Misma firma en todas las releases**. Keystore estable
+  `android/app/debug.keystore` (personal/test, **no Google Play**; no es secreto
+  de producción). (Para producción, keystore release por secretos, como
+  PerenkeGain `ANDROID_KEYSTORE_BASE64`.)
+- **Una reinstalación manual una vez** si vienes de `v0.2.0` (firma distinta;
+  Android rechaza update con firma distinta); **después**, auto-update.
+- Verificado local `assembleRelease` + `apksigner` (misma firma) +
+  `adb install -r` `0.2.1→0.2.2` (`versionCode 201→202`); **no** verificado
+  `PackageInstaller` + confirmación real en Android TV.
 
 > **Sonido (nota honesta):** `onIsPlayingChanged=true`/`AudioTrack` no garantizan
 > audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS`, `onPlayerError` **no
