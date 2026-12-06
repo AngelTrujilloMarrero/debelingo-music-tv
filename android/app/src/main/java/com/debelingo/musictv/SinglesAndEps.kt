@@ -68,8 +68,10 @@ object SinglesAndEps {
 
     private fun resolveSingleTrack(browseId: String): String? {
         val html = httpGet("https://music.youtube.com/browse/$browseId?hl=es") ?: return null
-        // La pista principal suele ser la primera con videoId (regex sobre HTML crudo).
-        Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)?.let { return it.groupValues[1] }
+        // La pista principal suele ser la primera con videoId. `\x22` escapado.
+        val decoded = decodeXhh(html)
+        Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(decoded)?.let { return it.groupValues[1] }
+        Regex("\"videoId\"\s*:\s*\"([A-Za-z0-9_-]{11})\"").find(decoded)?.let { return it.groupValues[1] }
         return null
     }
 

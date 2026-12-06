@@ -103,7 +103,9 @@ const unescapeJson = (s) => (s ? s.replace(/\\"/g, '"').replace(/\\\\/g, "\\").r
 const resolveSingleTrack = async (browseId) => {
   if (!browseId) return null;
   const html = await httpGet(`https://music.youtube.com/browse/${browseId}?hl=es`);
-  return html?.match(/"videoId":"([A-Za-z0-9_-]{11})"/)?.[1] || null;
+  if (!html) return null;
+  const decoded = decodeXhh(html);
+  return decoded.match(/"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"/)?.[1] || null;
 };
 
 const fetchSingles = async (artist, limit = MAX) => {
