@@ -75,12 +75,15 @@ object SinglesAndEps {
 
     /** `initialData.push({path:'/browse',..., data:'...'})`, `\xHH` escapado. */
     fun extractInitialData(html: String): String? {
-        val marker = "YTMUSIC_INITIAL_DATA"
-        // El contenido viene como cadena JS dentro de `data:'...'`.
-        val keyIdx = html.indexOf(marker)
-        val searchFrom = if (keyIdx >= 0) keyIdx else 0
+        // `initialData.push({path..., data:'...'})` aparece ANTES de
+        // `ytcfg.set({'YTMUSIC_INITIAL_DATA': initialData})`. Buscar `data` tras
+        // el marcador fallaba; `MPADUC` puede ser `initialData=[]`.
+        val pushIdx = html.indexOf("initialData.push")
+        val searchFrom = if (pushIdx >= 0) pushIdx else 0
         val dataIdx = html.indexOf("data:'", searchFrom)
             .takeIf { it >= 0 } ?: html.indexOf("data:\"", searchFrom).takeIf { it >= 0 }
+            // fallback: cualquier data antes del marcador
+            ?: html.indexOf("data:'").takeIf { it >= 0 } ?: html.indexOf("data:\"").takeIf { it >= 0 }
             ?: return decodeXhh(html)
         val quote = html[dataIdx + 5]
         val start = dataIdx + 6
@@ -127,6 +130,22 @@ object SinglesAndEps {
             val year = yearRe.find(block)?.groupValues?.get(1)?.toIntOrNull()
             out += Single(name = name, browseId = id, year = year)
             if (out.size >= limit) break
+        }
+        // Algunas páginas (`MPADUC`, `/channel`) usan musicResponsiveListItemRenderer.
+        if (out.size < limit) {
+            val blocks2 = region.split("\"musicResponsiveListItemRenderer\"")
+            for (i in 1 until blocks2.size) {
+                val block = blocks2[i]
+                val id = idRe.find(block)?.groupValues?.get(1) ?: continue
+                if (id == "MPAD" || id in seen) continue
+                val name = Regex("\"text\":\"([^\"]+)\"")
+                    .find(block)?.groupValues?.get(1)?.let { unescapeJson(it) }?.ifBlank { null } ?: continue
+                if (name == "Más") continue
+                seen += id
+                val year = yearRe.find(block)?.groupValues?.get(1)?.toIntOrNull()
+                out += Single(name = name, browseId = id, year = year)
+                if (out.size >= limit) break
+            }
         }
         return out
     }

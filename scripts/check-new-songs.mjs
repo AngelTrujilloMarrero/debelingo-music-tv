@@ -42,12 +42,14 @@ const httpGet = async (url) => {
 };
 
 const extractInitialData = (html) => {
-  const marker = "YTMUSIC_INITIAL_DATA";
-  const keyIdx = html.indexOf(marker);
-  const searchFrom = keyIdx >= 0 ? keyIdx : 0;
+  // initialData.push(... data:'...' ...) BEFORE YTMUSIC_INITIAL_DATA; MPADUC may be [].
+  const pushIdx = html.indexOf("initialData.push");
+  const searchFrom = pushIdx >= 0 ? pushIdx : 0;
   let dataIdx = html.indexOf("data:'", searchFrom);
   let quote = "'";
   if (dataIdx < 0) { dataIdx = html.indexOf('data:"', searchFrom); quote = '"'; }
+  if (dataIdx < 0) { dataIdx = html.indexOf("data:'"); quote = "'"; }
+  if (dataIdx < 0) { dataIdx = html.indexOf('data:"'); quote = '"'; }
   if (dataIdx < 0) return decodeXhh(html);
   const start = dataIdx + 6;
   let i = start;
