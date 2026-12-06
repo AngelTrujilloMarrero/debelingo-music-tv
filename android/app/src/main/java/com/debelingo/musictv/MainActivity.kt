@@ -93,7 +93,8 @@ private fun PlayerScreen() {
     // la lógica de reproducción se expone con corrutinas.
     fun playIndex(target: Int) {
         scope.launch {
-            val q = queueRef.value
+            val q = queue
+            Log.d("MusicTv", "playIndex target=$target size=${q.size}")
             if (q.isEmpty()) return@launch
             val n = ((target % q.size) + q.size) % q.size
             index = n
@@ -106,8 +107,8 @@ private fun PlayerScreen() {
                     .getOrNull()
             }
             working = false
+            Log.d("MusicTv", "resolved audio=${audio?.take(40)} track=${track.title}")
             if (audio == null) {
-                // Saltar canciones no reproducibles.
                 playIndex(n + 1)
                 return@launch
             }
@@ -129,6 +130,11 @@ private fun PlayerScreen() {
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                Log.d("MusicTv", "onIsPlayingChanged=$playing")
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                Log.e("MusicTv", "onPlayerError ${error.errorCodeName}: ${error.message}", error)
             }
         }
         player.addListener(listener)
@@ -219,6 +225,14 @@ private fun PlayerScreen() {
                             color = Color(0xFF9A9AA8),
                         )
                         Spacer(Modifier.height(4.dp))
+                        if (current?.publishedAtMillis != null) {
+                            Text(
+                                text = "Publicada: ${formatDate(current.publishedAtMillis!!)}",
+                                fontSize = 13.sp,
+                                color = Color(0xFFC4B5FD),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
                         Text(
                             text = status + if (queue.isNotEmpty()) "  ·  ${index + 1}/${queue.size}" else "",
                             fontSize = 12.sp,
@@ -255,6 +269,11 @@ private fun MusicTvTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+}
+
+private fun formatDate(millis: Long): String {
+    val fmt = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("es", "ES"))
+    return fmt.format(java.util.Date(millis))
 }
 
 @Suppress("unused")

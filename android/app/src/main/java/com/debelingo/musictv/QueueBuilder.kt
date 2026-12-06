@@ -23,9 +23,10 @@ object QueueBuilder {
     suspend fun build(artists: List<Artist>, total: Int = TOTAL): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
-        val perArtist = artists.map { artist ->
-            async(Dispatchers.IO) { artistTracks(artist) }
-        }.awaitAll()
+        val perArtist = mutableListOf<List<Track>>()
+        for (artist in artists) {
+            perArtist += artistTracks(artist)
+        }
 
         val available = perArtist
             .filter { it.isNotEmpty() }
@@ -58,21 +59,19 @@ object QueueBuilder {
 
         val unique = hits.distinctBy { Innertube.videoId(it.url) ?: it.url }
 
-        val tracks = coroutineScope {
-            unique.map { hit ->
-                async(Dispatchers.IO) {
-                    val videoId = Innertube.videoId(hit.url)
-                    Track(
-                        videoId = videoId ?: hit.url,
-                        title = hit.title,
-                        artist = artist.name,
-                        uploader = hit.uploader,
-                        videoUrl = hit.url,
-                        durationSeconds = hit.durationSeconds,
-                        publishedAtMillis = videoId?.let { Innertube.publishDateMillis(it) },
-                    )
-                }
-            }.awaitAll()
+        // Secuencial (no lanzar una corrutina por canción) para no reventar
+        // la memoria en dispositivos de 2 GB (Mi Box 1ª gen) ni saturar red.
+        val tracks = unique.map { hit ->
+            val videoId = Innertube.videoId(hit.url)
+            Track(
+                videoId = videoId ?: hit.url,
+                title = hit.title,
+                artist = artist.name,
+                uploader = hit.uploader,
+                videoUrl = hit.url,
+                durationSeconds = hit.durationSeconds,
+                publishedAtMillis = videoId?.let { Innertube.publishDateMillis(it) },
+            )
         }
 
         return tracks.sortedByDescending { it.publishedAtMillis ?: 0L }

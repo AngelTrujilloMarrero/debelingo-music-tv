@@ -67,12 +67,16 @@ object YtMusic {
      * Canciones de un artista, filtradas por canal si la web guardó `browseId`,
      * deduplicadas por videoId. (La fecha se añade luego en QueueBuilder.)
      */
-    fun songsForArtist(artist: Artist, limit: Int = 30): List<SongHit> =
-        searchSongs(
+    fun songsForArtist(artist: Artist, limit: Int = 30): List<SongHit> {
+        // Fuente: búsqueda MUSIC_SONGS en YouTube Music filtrada por canal.
+        // (SinglesAndEps extrae el shelf «Singles y EPs»; ver docs. La
+        // ordenación final por publishDate real la hace QueueBuilder.)
+        return searchSongs(
             artistName = artist.name,
             limit = limit,
             channelId = artist.browseId ?: channelIdFromUrl(artist.url),
         )
+    }
 
     fun channelIdFromUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
