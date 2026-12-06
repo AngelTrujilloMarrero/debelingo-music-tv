@@ -77,17 +77,18 @@ const parseSingles = (data, limit) => {
   const region = data.slice(shelfStart, shelfStart + 200000);
   const out = []; const seen = new Set();
 
-  const push = (name, browseId, videoId) => {
+  const push = (name, browseId, videoId, year) => {
     if (!name || name === "Más") return;
     const key = browseId || videoId;
     if (!key || key === "MPAD" || seen.has(key)) return;
-    seen.add(key); out.push({ name, browseId, videoId });
+    seen.add(key); out.push({ name, browseId, videoId, year });
   };
 
   for (const block of region.split('"musicTwoRowItemRenderer"').slice(1)) {
     const id = block.match(/"browseEndpoint":\{\s*"browseId":"(MPREb_[A-Za-z0-9_-]+)"/)?.[1];
     const name = block.match(/"title":\{\s*"runs":\[\{\s*"text":"([^"]*)"/)?.[1] || block.match(/"title":\{"runs":\[\{"text":"([^"]*)"/)?.[1];
-    push(unescapeJson(name), id, null);
+    const year = Number(block.match(/"subtitle":\{[\s\S]*?(\d{4})/)?.[1]) || null;
+      push(unescapeJson(name), id, null, year);
     if (out.length >= limit) break;
   }
   if (out.length < limit) {
@@ -95,7 +96,7 @@ const parseSingles = (data, limit) => {
       const id = block.match(/"browseId":"(MPREb_[A-Za-z0-9_-]+)"/)?.[1];
       const videoId = block.match(/"videoId":"([A-Za-z0-9_-]{11})"/)?.[1];
       const name = block.match(/"text":"([^"]+)"/)?.[1];
-      push(unescapeJson(name), id, videoId);
+      push(unescapeJson(name), id, videoId, Number(block.match(/"subtitle":\{[\s\S]*?(\d{4})/)?.[1]) || null);
       if (out.length >= limit) break;
     }
   }
@@ -175,7 +176,7 @@ const fetchSingles = async (artist, limit = MAX) => {
       for (const s of parsed) {
         const videoId = s.videoId || (await resolveSingleTrack(s.browseId));
         if (!videoId) continue;
-        hits.push({ videoId, title: s.name, url: `https://music.youtube.com/watch?v=${videoId}` });
+        hits.push({ videoId, title: s.name, url: `https://music.youtube.com/watch?v=${videoId}`, year: s.year ?? null });
         if (hits.length >= limit) break;
       }
       if (hits.length) return hits;
@@ -204,6 +205,7 @@ for (const [id, artist] of Object.entries(artists)) {
   // fecha real → orden cronológico de salida (más reciente → más vieja).
   for (const s of merged) {
     if (s.publishedAtMillis == null) s.publishedAtMillis = await fetchPublishDate(s.videoId);
+    if (s.publishedAtMillis == null && s.year) s.publishedAtMillis = Date.UTC(s.year, 0, 1);
   }
   merged.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
 
