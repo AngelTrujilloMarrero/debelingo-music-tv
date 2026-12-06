@@ -20,16 +20,15 @@ import kotlinx.coroutines.sync.withPermit
  */
 object QueueBuilder {
     const val TOTAL = 100
-    private const val PER_ARTIST = 30
-    private const val ARTIST_CONCURRENCY = 4
+    private const val PER_ARTIST = 10
+    private const val ARTIST_CONCURRENCY = 1
 
     suspend fun build(artists: List<Artist>, total: Int = TOTAL): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
-        // Artistas en paralelo con tope de concurrencia (antes secuencial →
-        // arranque lento con >10 artistas). Las canciones siguen secuenciales
-        // por artista (`artistTracks`) para no saturar red ni reventar memoria
-        // (fix OOM previo). `Semaphore` limita cuántos artistas a la vez.
+        // Topo de concurrencia. `Semaphore(1)` = artistas secuenciales en
+        // Mi Box 1ª gen / 2 GB (antes `Semaphore(4)` causaba presión de memoria).
+        // Canciones secuenciales por artista (`artistTracks`); `PER_ARTIST=10`.
         val limiter = Semaphore(ARTIST_CONCURRENCY)
         val perArtist = artists
             .map { artist ->
@@ -63,6 +62,25 @@ object QueueBuilder {
     }
 
     private suspend fun artistTracks(artist: Artist): List<Track> {
+        // Songs precomputadas (GitHub Action diario, máx. PER_ARTIST). `songs[0]`
+        // = más nueva del artista. Si no hay, se cae al scrape actual.
+        if (artist.songs.isNotEmpty()) {
+            return artist.songs
+                .sortedByDescending { it.publishedAtMillis ?: 0L }
+                .take(PER_ARTIST)
+                .map { song ->
+                    Track(
+                        videoId = song.videoId,
+                        title = song.title,
+                        artist = artist.name,
+                        uploader = song.uploader ?: song.artist ?: artist.name,
+                        videoUrl = song.url ?: "https://music.youtube.com/watch?v=${song.videoId}",
+                        durationSeconds = song.durationSeconds,
+                        publishedAtMillis = song.publishedAtMillis,
+                    )
+                }
+        }
+
         val hits = runCatching { YtMusic.songsForArtist(artist, limit = PER_ARTIST) }
             .getOrElse { emptyList() }
 

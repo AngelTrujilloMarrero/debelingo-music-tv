@@ -1,0 +1,22 @@
+name: new-songs
+on:
+  schedule:
+    - cron: "0 6 * * *"   # todos los días
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Deps
+        run: npm install --no-save firebase-admin
+      - name: Check latest singles/EPs + persist max 10
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        run: node scripts/check-new-songs.mjs

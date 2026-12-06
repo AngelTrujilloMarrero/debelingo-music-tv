@@ -317,6 +317,14 @@ private fun PlayerScreen() {
                             fontSize = 12.sp,
                             color = Color(0xFF9A9AA8),
                         )
+                        // Auto-... novedades: cuántas nuevas hay o si no hay.
+                        val newCount = artists.sumOf { it.newVideoIds.size }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (newCount > 0) "$newCount nuevas" else "0 nuevas",
+                            fontSize = 12.sp,
+                            color = if (newCount > 0) Color(0xFFC4B5FD) else Color(0xFF9A9AA8),
+                        )
                         Spacer(Modifier.height(24.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             TvButton(
