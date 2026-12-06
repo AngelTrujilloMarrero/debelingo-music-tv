@@ -119,8 +119,9 @@ const fetchSingles = async (artist, limit = MAX) => {
     const html = await httpGet(url);
     if (!html) continue;
     const data = extractInitialData(html);
-    if (!data) continue;
+    if (!data) { console.log(`fetchSingles no data url=${url}`); continue; }
     const parsed = parseSingles(data, limit);
+    console.log(`fetchSingles url=${url} dataLen=${data.length} singles=${data.includes("Singles y EPs")||data.includes("Singles & EPs")} twoRow=${data.includes("musicTwoRowItemRenderer")} responsive=${data.includes("musicResponsiveListItemRenderer")} MPREb=${data.includes("MPREb_")} parsed=${parsed.length}`);
     if (parsed.length) {
       const hits = [];
       for (const s of parsed) {
