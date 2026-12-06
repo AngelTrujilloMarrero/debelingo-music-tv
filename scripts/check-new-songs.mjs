@@ -42,20 +42,27 @@ const httpGet = async (url) => {
 };
 
 const extractInitialData = (html) => {
-  // initialData.push(... data:'...' ...) BEFORE YTMUSIC_INITIAL_DATA; MPADUC may be [].
   const pushIdx = html.indexOf("initialData.push");
   const searchFrom = pushIdx >= 0 ? pushIdx : 0;
-  let dataIdx = html.indexOf("data:'", searchFrom);
-  let quote = "'";
-  if (dataIdx < 0) { dataIdx = html.indexOf('data:"', searchFrom); quote = '"'; }
-  if (dataIdx < 0) { dataIdx = html.indexOf("data:'"); quote = "'"; }
-  if (dataIdx < 0) { dataIdx = html.indexOf('data:"'); quote = '"'; }
-  if (dataIdx < 0) return decodeXhh(html);
-  const start = dataIdx + 6;
-  let i = start;
-  while (i < html.length) { if (html[i] === quote && html[i - 1] !== "\\") break; i++; }
-  if (i >= html.length) return null;
-  return decodeXhh(html.slice(start, i));
+  for (const from of [searchFrom, 0]) {
+    let dataIdx = html.indexOf("data:", from);
+    while (dataIdx >= 0) {
+      let p = dataIdx + 5;
+      while (p < html.length && /\s/.test(html[p])) p++;
+      let startKey, endKey;
+      if (html.startsWith("\\x27", p)) { startKey = "\\x27"; endKey = "\\x27"; }
+      else if (html.startsWith("\\x22", p)) { startKey = "\\x22"; endKey = "\\x22"; }
+      else if (html[p] === "'") { startKey = "'"; endKey = "'"; }
+      else if (html[p] === '"') { startKey = '"'; endKey = '"'; }
+      if (startKey) {
+        const start = p + startKey.length;
+        const end = html.indexOf(endKey, start);
+        if (end >= 0) return decodeXhh(html.slice(start, end));
+      }
+      dataIdx = html.indexOf("data:", dataIdx + 5);
+    }
+  }
+  return decodeXhh(html);
 };
 const decodeXhh = (s) => s.replace(/\\x([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 

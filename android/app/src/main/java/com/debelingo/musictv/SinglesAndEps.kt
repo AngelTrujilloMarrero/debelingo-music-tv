@@ -75,27 +75,40 @@ object SinglesAndEps {
 
     /** `initialData.push({path:'/browse',..., data:'...'})`, `\xHH` escapado. */
     fun extractInitialData(html: String): String? {
-        // `initialData.push({path..., data:'...'})` aparece ANTES de
-        // `ytcfg.set({'YTMUSIC_INITIAL_DATA': initialData})`. Buscar `data` tras
-        // el marcador fallaba; `MPADUC` puede ser `initialData=[]`.
+        // YouTube: initialData.push({path..., data:'...'}) / data:"..." /
+        // data:\x27...\x27 / data:\x22...\x22 ANTES de YTMUSIC_INITIAL_DATA.
         val pushIdx = html.indexOf("initialData.push")
         val searchFrom = if (pushIdx >= 0) pushIdx else 0
-        val dataIdx = html.indexOf("data:'", searchFrom)
-            .takeIf { it >= 0 } ?: html.indexOf("data:\"", searchFrom).takeIf { it >= 0 }
-            // fallback: cualquier data antes del marcador
-            ?: html.indexOf("data:'").takeIf { it >= 0 } ?: html.indexOf("data:\"").takeIf { it >= 0 }
-            ?: return decodeXhh(html)
-        val quote = html[dataIdx + 5]
-        val start = dataIdx + 6
-        var i = start
-        while (i < html.length) {
-            if (html[i] == quote && html[i - 1] != '\\') break
-            i++
+        for (from in listOf(searchFrom, 0)) {
+            extractDataString(html, from)?.let { return it }
         }
-        if (i >= html.length) return null
-        return decodeXhh(html.substring(start, i))
+        return decodeXhh(html)
     }
 
+    private fun extractDataString(html: String, from: Int): String? {
+        var dataIdx = html.indexOf("data:", from)
+        while (dataIdx >= 0) {
+            var p = dataIdx + 5
+            while (p < html.length && html[p].isWhitespace()) p++
+            var startKey: String? = null
+            var endKey: String? = null
+            when {
+                html.startsWith("\\x27", p) -> { startKey = "\\x27"; endKey = "\\x27" }
+                html.startsWith("\\x22", p) -> { startKey = "\\x22"; endKey = "\\x22" }
+                p < html.length && html[p] == '\'' -> { startKey = "'"; endKey = "'" }
+                p < html.length && html[p] == '"' -> { startKey = "\""; endKey = "\"" }
+            }
+            if (startKey != null && endKey != null) {
+                val start = p + startKey!!.length
+                val end = html.indexOf(endKey!!, start)
+                if (end >= 0) return decodeXhh(html.substring(start, end))
+            }
+            dataIdx = html.indexOf("data:", dataIdx + 5)
+        }
+        return null
+    }
+
+    /** `\xHH` escapado. */
     private fun decodeXhh(s: String): String =
         Regex("\\\\x([0-9A-Fa-f]{2})").replace(s) { m ->
             m.groupValues[1].toInt(16).toChar().toString()
