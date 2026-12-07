@@ -1,7 +1,7 @@
 name: new-songs
 on:
   schedule:
-    - cron: "0 6 * * *"   # todos los días
+    - cron: "17 6 * * *"   # todos los días
   workflow_dispatch:
 permissions:
   contents: read

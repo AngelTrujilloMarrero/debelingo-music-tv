@@ -267,7 +267,7 @@ auto-reemplazo de PerenkeGain en escritorio.
 
 ### Workflow diario de novedades (`new-songs`)
 
-`.github/workflows/new-songs.yml` (cron `0 6 * * *` + manual) ejecuta
+`.github/workflows/new-songs.yml` (cron `17 6 * * *` + manual) ejecuta
 `scripts/check-new-songs.mjs` con los secretos
 `FIREBASE_SERVICE_ACCOUNT_JSON` (cuenta de servicio) y
 `FIREBASE_DATABASE_URL`. Por artista con canal `UC…` lee la sección
@@ -285,7 +285,7 @@ exacta se completa con `scripts/backfill-publish-dates.mjs` en local
 225 canciones con fecha exacta `youtube-innertube`.
 
 **¿Se ejecuta solo todos los días?** Sí, está configurado así:
-`schedule: cron "0 6 * * *"` (06:00 UTC) en la rama `main`, que es donde
+`schedule: cron "17 6 * * *"` (06:17 UTC) en la rama `main`, que es donde
 vive el workflow; también se puede lanzar a mano (`workflow_dispatch`).
 Caveats honestos de GitHub Actions: la hora programada puede retrasarse, y
 en repos públicos GitHub **desactiva los schedules tras 60 días sin
