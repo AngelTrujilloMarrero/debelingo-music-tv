@@ -331,7 +331,7 @@ private fun PlayerScreen() {
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        player = videoPlayer
+                        setPlayer(videoPlayer)
                     }
                 },
                 modifier = Modifier.matchParentSize(),
