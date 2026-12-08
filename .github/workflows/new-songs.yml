@@ -1,7 +1,9 @@
 name: new-songs
+# Disparo diario: Cron Trigger del Worker de Cloudflare (scheduler/) y, como
+# respaldo, el schedule de GitHub (best-effort: puede retrasarse o no ejecutarse).
 on:
   schedule:
-    - cron: "17 6 * * *"   # todos los días
+    - cron: "17 6 * * *"   # todos los días (respaldo)
   workflow_dispatch:
 permissions:
   contents: read

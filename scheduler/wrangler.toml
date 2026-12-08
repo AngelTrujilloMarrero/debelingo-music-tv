@@ -1,0 +1,16 @@
+name = "debelingo-new-songs-scheduler"
+main = "src/index.js"
+compatibility_date = "2026-12-08"
+
+# Mismo horario que tenía el workflow en GitHub (06:17 UTC, todos los días).
+# Los cambios de cron pueden tardar hasta ~15 min en propagarse.
+[triggers]
+crons = ["17 6 * * *"]
+
+[vars]
+GITHUB_REPO = "AngelTrujilloMarrero/debelingo-music-tv"
+WORKFLOW_FILE = "new-songs.yml"
+GITHUB_REF = "main"
+
+# GITHUB_TOKEN NO va aquí: es un secreto.
+# npx wrangler secret put GITHUB_TOKEN

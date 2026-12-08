@@ -1,5 +1,7 @@
 // Daily check: latest singles/EPs per artist → /artists/{id}/songs (max 10)
 // + /artists/{id}/newVideoIds (max 10) + lastChecked. Firebase Admin (service account).
+// Si el mismo día ya hubo una pasada sin novedades, conserva los ids marcados
+// como nuevos (evita que el 2º run del día borre el aviso "X nuevas").
 // NOTE: `songs[0]` = most recent *by shelf order*; app also sorts by publishDate when known.
 // YouTube scraping is best-effort and NOT verified here.
 
@@ -130,6 +132,15 @@ const isYearPlaceholder = (ms) => {
   const d = new Date(ms);
   return d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0
     && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+};
+
+const sameUtcDay = (a, b) => {
+  if (a == null || b == null) return false;
+  const da = new Date(a);
+  const db = new Date(b);
+  return da.getUTCFullYear() === db.getUTCFullYear()
+    && da.getUTCMonth() === db.getUTCMonth()
+    && da.getUTCDate() === db.getUTCDate();
 };
 
 const fetchViaInnertube = async (videoId) => {
@@ -291,7 +302,27 @@ for (const [id, artist] of Object.entries(artists)) {
   });
   merged.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
 
-  const newVideoIds = latest.filter((s) => !existingIds.has(s.videoId)).map((s) => s.videoId).slice(0, MAX);
+  // "Nuevas" de esta pasada: ids del shelf que no estaban guardados.
+  const detectedNew = latest
+    .filter((s) => !existingIds.has(s.videoId))
+    .map((s) => s.videoId)
+    .slice(0, MAX);
+
+  // Un 2º run el mismo día (Worker de Cloudflare + respaldo de GitHub) no debe
+  // borrar el aviso "X nuevas": si no hay novedades reales y la última
+  // comprobación fue hoy (UTC), o el scrape falló, se conservan las marcadas,
+  // limitadas a las que siguen en la lista. Al día siguiente sin novedades,
+  // el contador vuelve a 0.
+  const previousNew = Array.isArray(artist.newVideoIds) ? artist.newVideoIds.filter(Boolean) : [];
+  const mergedIds = new Set(merged.map((s) => s.videoId));
+  const keepPrevious = detectedNew.length === 0
+    && previousNew.length > 0
+    && (latest.length === 0 || sameUtcDay(artist.lastChecked, Date.now()));
+  const newVideoIds = detectedNew.length
+    ? detectedNew
+    : keepPrevious
+      ? previousNew.filter((videoId) => mergedIds.has(videoId)).slice(0, MAX)
+      : [];
 
   const songs = merged.map((s, i) => ({
     videoId: s.videoId,
@@ -317,7 +348,7 @@ for (const [id, artist] of Object.entries(artists)) {
   };
   await db.ref(`artists/${id}`).update(artistUpdate);
   totalNew += newVideoIds.length;
-  console.log(`${name}: latest=${latest.length} kept=${songs.length} new=${newVideoIds.length}`);
+  console.log(`${name}: latest=${latest.length} kept=${songs.length} new=${detectedNew.length} flagged=${newVideoIds.length}`);
 }
 
 await db.ref("meta/newSongs").update({ totalNew, checkedAt: Date.now() });

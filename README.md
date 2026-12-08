@@ -267,7 +267,8 @@ auto-reemplazo de PerenkeGain en escritorio.
 
 ### Workflow diario de novedades (`new-songs`)
 
-`.github/workflows/new-songs.yml` (cron `17 6 * * *` + manual) ejecuta
+`.github/workflows/new-songs.yml` (cron `17 6 * * *` de respaldo, manual, o
+disparado a diario por el Worker de Cloudflare en `scheduler/`) ejecuta
 `scripts/check-new-songs.mjs` con los secretos
 `FIREBASE_SERVICE_ACCOUNT_JSON` (cuenta de servicio) y
 `FIREBASE_DATABASE_URL`. Por artista con canal `UC…` lee la sección
@@ -284,15 +285,20 @@ exacta se completa con `scripts/backfill-publish-dates.mjs` en local
 (YouTube Data API v3, fecha oficial en lote). Verificado en Firebase:
 225 canciones con fecha exacta `youtube-innertube`.
 
-**¿Se ejecuta solo todos los días?** Sí, está configurado así:
-`schedule: cron "17 6 * * *"` (06:17 UTC) en la rama `main`, que es donde
-vive el workflow; también se puede lanzar a mano (`workflow_dispatch`).
-Caveats honestos de GitHub Actions: la hora programada puede retrasarse, y
-en repos públicos GitHub **desactiva los schedules tras 60 días sin
-actividad** (si un día no corre, reactivarlo en la pestaña *Actions*). El
-cron sí guarda novedades/songs a diario, pero la **fecha exacta** de las
-canciones nuevas puede quedar en `dateSource=year` hasta pasar el backfill
-local o configurar la clave oficial:
+**¿Se ejecuta solo todos los días?** Sí, por dos vías: el `schedule` de GitHub
+(`17 6 * * *`, 06:17 UTC) como respaldo y un Cron Trigger de Cloudflare
+Workers (`scheduler/`) que llama por API a `workflow_dispatch` con reintentos
+—el schedule de GitHub es _best-effort_ y puede retrasarse horas o no llegar
+a dispararse, que es justo lo que pasó aquí los primeros días. Si coinciden
+los dos, el workflow puede correr dos veces el mismo día; el segundo run no
+borra el aviso: `scripts/check-new-songs.mjs` conserva las `newVideoIds` ya
+marcadas si no hay novedades reales y la pasada anterior fue el mismo día
+(UTC); al día siguiente sin novedades, el contador vuelve a 0. También se
+puede lanzar a mano (`gh workflow run new-songs.yml`). Ver
+`scheduler/README.md` para desplegar el Worker. El cron guarda
+novedades/songs a diario, pero la **fecha exacta** de las canciones nuevas
+puede quedar en `dateSource=year` hasta pasar el backfill local o configurar
+la clave oficial:
 
 ```bash
 # Backfill local (IP residencial; no imprime secretos):
