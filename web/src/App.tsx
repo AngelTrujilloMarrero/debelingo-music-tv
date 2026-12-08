@@ -13,6 +13,34 @@ import { ArtistForm } from "./components/ArtistForm";
 import { ArtistRow } from "./components/ArtistRow";
 import { ChannelPicker } from "./components/ChannelPicker";
 
+/**
+ * Inicio de la ventana de la lista: 00:00 UTC del 1 de enero del año anterior,
+ * la misma «últimos 2 años naturales» que usa la cola de la TV.
+ */
+function recentWindowStartMillis(now: Date = new Date()): number {
+  return Date.UTC(now.getUTCFullYear() - 1, 0, 1);
+}
+
+/**
+ * Si la fecha es solo un año (placeholder 1-ene o dateSource=year), no hay un
+ * día exacto: se formatea como año suelto.
+ */
+function isYearOnlyDate(song: {
+  publishedAtMillis?: number | null;
+  dateSource?: string | null;
+}): { yearOnly: boolean; year?: number } {
+  if (!song.publishedAtMillis) return { yearOnly: true };
+  const d = new Date(song.publishedAtMillis);
+  const yearOnly =
+    song.dateSource === "year" ||
+    (d.getUTCMonth() === 0 &&
+      d.getUTCDate() === 1 &&
+      d.getUTCHours() === 0 &&
+      d.getUTCMinutes() === 0 &&
+      d.getUTCSeconds() === 0);
+  return { yearOnly, year: d.getUTCFullYear() };
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -50,16 +78,27 @@ export default function App() {
     [artists],
   );
 
+  const windowStartYear = new Date().getUTCFullYear() - 1;
+
   // Lista SIMPLE global (no por artista): cronológica de salida, más reciente → más vieja.
+  // Solo se muestran las canciones creadas en los últimos 2 años naturales.
   const allSongs = useMemo(() => {
-    const rows = artists.flatMap((artist) =>
-      (artist.songs ?? []).map((song) => ({
-        ...song,
-        artistName: song.artist ?? artist.name,
-        artistId: artist.id,
-        isNew: song.isNew || (artist.newVideoIds ?? []).includes(song.videoId),
-      })),
-    );
+    const cutoffMillis = recentWindowStartMillis();
+    const rows = artists
+      .flatMap((artist) =>
+        (artist.songs ?? []).map((song) => ({
+          ...song,
+          artistName: song.artist ?? artist.name,
+          artistId: artist.id,
+          isNew: song.isNew || (artist.newVideoIds ?? []).includes(song.videoId),
+        })),
+      )
+      // Sin fecha utilizable no se puede garantizar que esté dentro de la ventana.
+      .filter(
+        (song) =>
+          song.publishedAtMillis != null &&
+          song.publishedAtMillis >= cutoffMillis,
+      );
     rows.sort((a, b) => (b.publishedAtMillis ?? 0) - (a.publishedAtMillis ?? 0));
     return rows;
   }, [artists]);
@@ -68,12 +107,9 @@ export default function App() {
   // se muestra solo el año, no un 1 de enero inventado.
   const formatSongDate = (song: { publishedAtMillis?: number | null; dateSource?: string | null; publishedYear?: number | null }) => {
     if (!song.publishedAtMillis) return song.publishedYear ? String(song.publishedYear) : "sin fecha";
-    const d = new Date(song.publishedAtMillis);
-    const isPlaceholder =
-      song.dateSource === "year" ||
-      (d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0);
-    if (isPlaceholder) return String(song.publishedYear ?? d.getUTCFullYear());
-    return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+    const { yearOnly, year } = isYearOnlyDate(song);
+    if (yearOnly) return String(song.publishedYear ?? year);
+    return new Date(song.publishedAtMillis).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
   };
 
   async function handleAdd(input: ArtistInput) {
@@ -187,10 +223,13 @@ export default function App() {
             <h2>
               Canciones <span className="count">{allSongs.length}</span>
             </h2>
-            <span className="muted">lista simple · primera→última por fecha de salida</span>
+            <span className="muted">
+              últimos 2 años (desde {windowStartYear}) · más reciente → más
+              antigua
+            </span>
           </div>
           {allSongs.length === 0 ? (
-            <p className="empty">Sin canciones guardadas todavía. El workflow `new-songs` rellena `songs`.</p>
+            <p className="empty">Sin canciones de los últimos 2 años. El workflow `new-songs` rellena `songs`.</p>
           ) : (
             <ol className="artist-songs songs-global">
               {allSongs.map((song, i) => (
