@@ -31,13 +31,16 @@ function isYearOnlyDate(song: {
 }): { yearOnly: boolean; year?: number } {
   if (!song.publishedAtMillis) return { yearOnly: true };
   const d = new Date(song.publishedAtMillis);
-  const yearOnly =
-    song.dateSource === "year" ||
-    (d.getUTCMonth() === 0 &&
-      d.getUTCDate() === 1 &&
-      d.getUTCHours() === 0 &&
-      d.getUTCMinutes() === 0 &&
-      d.getUTCSeconds() === 0);
+  const isJan1 =
+    d.getUTCMonth() === 0 &&
+    d.getUTCDate() === 1 &&
+    d.getUTCHours() === 0 &&
+    d.getUTCMinutes() === 0 &&
+    d.getUTCSeconds() === 0;
+  // Solo es "año suelto" si lo dice dateSource=year, o si es un 1-ene sin
+  // fuente (datos antiguos). Una fecha exacta real (p. ej. youtube-next) que
+  // caiga en 1 de enero debe mostrarse como día/mes/año.
+  const yearOnly = song.dateSource === "year" || (!song.dateSource && isJan1);
   return { yearOnly, year: d.getUTCFullYear() };
 }
 

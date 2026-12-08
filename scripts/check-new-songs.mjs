@@ -134,6 +134,13 @@ const isYearPlaceholder = (ms) => {
     && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
 };
 
+// Necesita fecha exacta si no hay ninguna o si la guardada es solo el año.
+// Una fecha exacta real que caiga en 1-ene (dateSource != year) se respeta.
+const needsExactDate = (song) =>
+  song.publishedAtMillis == null ||
+  song.dateSource === "year" ||
+  (!song.dateSource && isYearPlaceholder(song.publishedAtMillis));
+
 const sameUtcDay = (a, b) => {
   if (a == null || b == null) return false;
   const da = new Date(a);
@@ -174,12 +181,45 @@ const fetchViaWatch = async (videoId) => {
   } catch { return null; }
 };
 
+// `next` (datos de la página del vídeo) SÍ responde desde IPs de datacenter,
+// a diferencia de player/watch. Devuelve `dateText` con el día exacto (sin hora).
+const parseDateText = (text) => {
+  const raw = String(text || "").match(/"dateText":\s*\{\s*"simpleText":\s*"([^"]+)"/)?.[1];
+  if (!raw) return null;
+  const cleaned = raw.replace(/^(?:Premiered|Streamed live on|Started streaming on|Uploaded|Live on)\s+/i, "");
+  // `dateText` es solo día ("Dec 7, 2026"): forzamos UTC para que el resultado
+  // no dependa de la zona horaria del runner (en local CEST restaba un día).
+  const ms = /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(cleaned)
+    ? Date.parse(`${cleaned} 00:00:00 UTC`)
+    : Date.parse(cleaned);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+const fetchViaNext = async (videoId) => {
+  const url = `https://www.youtube.com/youtubei/v1/next?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false`;
+  const body = JSON.stringify({
+    context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "en", gl: "US" } },
+    videoId,
+  });
+  try {
+    const { stdout } = await execFileAsync("curl", [
+      "-sS", "-m", "20", "-X", "POST", url,
+      "-H", "Content-Type: application/json",
+      "-H", `User-Agent: ${UA}`,
+      "-d", body,
+    ], { timeout: 25000, maxBuffer: 20 * 1024 * 1024 });
+    return parseDateText(stdout);
+  } catch { return null; }
+};
+
 // Fecha de creación/publicación EN YOUTUBE (no addedAt/lastChecked).
 const fetchPublishDate = async (videoId) => {
   const viaInnertube = await fetchViaInnertube(videoId);
   if (viaInnertube != null) return { publishedAtMillis: viaInnertube, dateSource: "youtube-innertube" };
   const viaWatch = await fetchViaWatch(videoId);
   if (viaWatch != null) return { publishedAtMillis: viaWatch, dateSource: "youtube-watch" };
+  const viaNext = await fetchViaNext(videoId);
+  if (viaNext != null) return { publishedAtMillis: viaNext, dateSource: "youtube-next" };
   return { publishedAtMillis: null, dateSource: null };
 };
 
@@ -271,16 +311,14 @@ for (const [id, artist] of Object.entries(artists)) {
   const existingById = new Map(existing.map((s) => [s.videoId || s.id, s]));
   for (const s of merged) {
     const prev = existingById.get(s.videoId);
-    if (prev?.publishedAtMillis != null && !isYearPlaceholder(prev.publishedAtMillis)) {
+    if (prev?.publishedAtMillis != null && !needsExactDate(prev)) {
       s.publishedAtMillis = prev.publishedAtMillis;
       s.dateSource = prev.dateSource ?? "youtube";
       s.year = s.year ?? prev.publishedYear ?? null;
     }
   }
 
-  const needsExact = merged.filter(
-    (s) => s.publishedAtMillis == null || isYearPlaceholder(s.publishedAtMillis),
-  );
+  const needsExact = merged.filter(needsExactDate);
   const apiDates = needsExact.length
     ? await fetchPublishDatesViaDataApi(needsExact.map((s) => s.videoId))
     : new Map();

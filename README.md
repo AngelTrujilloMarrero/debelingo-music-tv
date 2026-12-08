@@ -278,12 +278,14 @@ La app muestra `X nuevas` / `0 nuevas` y usa `songs` sin scrapear en la TV.
 
 La fecha guardada es la **de creación/publicación en YouTube**
 (`publishedAtMillis` + `dateSource`), no la de alta en Firebase. Desde
-GitHub Actions, YouTube recorta el player/watch (IPs de datacenter), así que
-el cron puede dejar solo el **año** del shelf (`dateSource=year`); la fecha
-exacta se completa con `scripts/backfill-publish-dates.mjs` en local
-(`DRY_RUN=1` para probar) o añadiendo el secreto `YOUTUBE_DATA_API_KEY`
-(YouTube Data API v3, fecha oficial en lote). Verificado en Firebase:
-225 canciones con fecha exacta `youtube-innertube`.
+GitHub Actions, YouTube recorta `player`/`watch` (IPs de datacenter), así que
+el cron usa como respaldo `youtubei/v1/next`, que **sí responde** y trae
+`dateText` con el día exacto (`dateSource=youtube-next`). Solo si tampoco hay
+`dateText` se guarda el **año** del shelf (`dateSource=year`); en la siguiente
+pasada se reintenta y, si hace falta, `scripts/backfill-publish-dates.mjs` en
+local (`DRY_RUN=1` para probar) o `YOUTUBE_DATA_API_KEY` (YouTube Data API v3,
+fecha oficial en lote) lo completan. Verificado en Firebase: 225 canciones con
+fecha exacta `youtube-innertube`.
 
 **¿Se ejecuta solo todos los días?** Sí, por dos vías: el `schedule` de GitHub
 (`17 6 * * *`, 06:17 UTC) como respaldo y un Cron Trigger de Cloudflare
@@ -296,9 +298,8 @@ marcadas si no hay novedades reales y la pasada anterior fue el mismo día
 (UTC); al día siguiente sin novedades, el contador vuelve a 0. También se
 puede lanzar a mano (`gh workflow run new-songs.yml`). Ver
 `scheduler/README.md` para desplegar el Worker. El cron guarda
-novedades/songs a diario, pero la **fecha exacta** de las canciones nuevas
-puede quedar en `dateSource=year` hasta pasar el backfill local o configurar
-la clave oficial:
+novedades/songs y la fecha exacta a diario; el trabajo local queda solo como
+respaldo para datos antiguos o si `next` fallara:
 
 ```bash
 # Backfill local (IP residencial; no imprime secretos):

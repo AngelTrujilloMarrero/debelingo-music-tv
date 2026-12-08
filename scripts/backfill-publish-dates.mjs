@@ -40,6 +40,12 @@ const isYearPlaceholder = (ms) => {
     && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
 };
 
+// Necesita fecha exacta si no hay ninguna o si la guardada es solo el año.
+const needsExactDate = (song) =>
+  song.publishedAtMillis == null ||
+  song.dateSource === "year" ||
+  (!song.dateSource && isYearPlaceholder(song.publishedAtMillis));
+
 const parsePublishJson = (json) => {
   const micro = json.microformat?.playerMicroformatRenderer;
   const raw = micro?.publishDate || micro?.uploadDate
@@ -80,11 +86,42 @@ const fetchViaWatch = async (videoId) => {
   } catch { return null; }
 };
 
+// `next` responde desde IPs de datacenter y trae `dateText` (día exacto).
+const parseDateText = (text) => {
+  const raw = String(text || "").match(/"dateText":\s*\{\s*"simpleText":\s*"([^"]+)"/)?.[1];
+  if (!raw) return null;
+  const cleaned = raw.replace(/^(?:Premiered|Streamed live on|Started streaming on|Uploaded|Live on)\s+/i, "");
+  // Solo día ("Dec 7, 2026"): forzar UTC (en local CEST restaba un día).
+  const ms = /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(cleaned)
+    ? Date.parse(`${cleaned} 00:00:00 UTC`)
+    : Date.parse(cleaned);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+const fetchViaNext = async (videoId) => {
+  const url = `https://www.youtube.com/youtubei/v1/next?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false`;
+  const body = JSON.stringify({
+    context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00", hl: "en", gl: "US" } },
+    videoId,
+  });
+  try {
+    const { stdout } = await execFileAsync("curl", [
+      "-sS", "-m", "20", "-X", "POST", url,
+      "-H", "Content-Type: application/json",
+      "-H", `User-Agent: ${UA}`,
+      "-d", body,
+    ], { timeout: 25000, maxBuffer: 20 * 1024 * 1024 });
+    return parseDateText(stdout);
+  } catch { return null; }
+};
+
 const fetchExact = async (videoId) => {
   const viaInnertube = await fetchViaInnertube(videoId);
   if (viaInnertube != null) return { publishedAtMillis: viaInnertube, dateSource: "youtube-innertube" };
   const viaWatch = await fetchViaWatch(videoId);
   if (viaWatch != null) return { publishedAtMillis: viaWatch, dateSource: "youtube-watch" };
+  const viaNext = await fetchViaNext(videoId);
+  if (viaNext != null) return { publishedAtMillis: viaNext, dateSource: "youtube-next" };
   return { publishedAtMillis: null, dateSource: null };
 };
 
@@ -108,7 +145,7 @@ for (const [id, artist] of Object.entries(artists)) {
   if (!artist || typeof artist !== "object" || !Array.isArray(artist.songs)) continue;
   for (const song of artist.songs) {
     if (!song?.videoId) continue;
-    if (song.publishedAtMillis == null || isYearPlaceholder(song.publishedAtMillis)) {
+    if (needsExactDate(song)) {
       tasks.push({ artistId: id, song });
     }
   }
@@ -146,7 +183,7 @@ for (const [id, artist] of Object.entries(artists)) {
   let changed = false;
   const songs = artist.songs.map((song) => {
     const r = results.get(song.videoId);
-    if (r?.publishedAtMillis != null && (song.publishedAtMillis == null || isYearPlaceholder(song.publishedAtMillis))) {
+    if (r?.publishedAtMillis != null && needsExactDate(song)) {
       changed = true;
       return {
         ...song,
