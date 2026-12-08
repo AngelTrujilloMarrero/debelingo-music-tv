@@ -81,6 +81,15 @@ export default function App() {
     [artists],
   );
 
+  // El panel de artistas se muestra alfabéticamente (ignorando tildes/mayúsculas).
+  const sortedArtists = useMemo(
+    () =>
+      [...artists].sort((a, b) =>
+        a.name.localeCompare(b.name, "es", { sensitivity: "base" }),
+      ),
+    [artists],
+  );
+
   const windowStartYear = new Date().getUTCFullYear() - 1;
 
   // Lista SIMPLE global (no por artista): cronológica de salida, más reciente → más vieja.
@@ -258,8 +267,8 @@ export default function App() {
               Artistas <span className="count">{artists.length}</span>
             </h2>
             <span className="muted">
-              {withReference} con enlace · {artists.length - withReference} solo
-              nombre
+              orden alfabético · {withReference} con enlace ·{" "}
+              {artists.length - withReference} solo nombre
             </span>
           </div>
 
@@ -270,7 +279,7 @@ export default function App() {
             </p>
           ) : (
             <ul className="artist-list">
-              {artists.map((artist) => (
+              {sortedArtists.map((artist) => (
                 <ArtistRow
                   key={artist.id}
                   artist={artist}
