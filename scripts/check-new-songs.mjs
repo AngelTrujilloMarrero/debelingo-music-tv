@@ -287,6 +287,99 @@ const fetchSingles = async (artist, limit = MAX) => {
   return [];
 };
 
+// YouTube Music (InnerTube): sí responde desde IPs de datacenter. Se usa como
+// respaldo para leer la discografía cuando el shelf de singles está obsoleto.
+const YTM_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+const ytmBrowse = async (browseId) => {
+  try {
+    const resp = await fetch(`https://music.youtube.com/youtubei/v1/browse?key=${YTM_KEY}&prettyPrint=false`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": UA,
+        "X-YouTube-Client-Name": "67",
+        "X-YouTube-Client-Version": "1.20240101.01.00",
+        Origin: "https://music.youtube.com",
+        Referer: "https://music.youtube.com/",
+      },
+      body: JSON.stringify({
+        context: { client: { clientName: "WEB_REMIX", clientVersion: "1.20240101.01.00", hl: "es", gl: "ES" } },
+        browseId,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch { return null; }
+};
+
+const runsText = (value) =>
+  Array.isArray(value?.runs) ? value.runs.map((r) => r.text).filter(Boolean).join("") : "";
+
+const collectRenderers = (node, key, out = []) => {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) { node.forEach((item) => collectRenderers(item, key, out)); return out; }
+  if (node[key]) out.push(node[key]);
+  Object.values(node).forEach((value) => collectRenderers(value, key, out));
+  return out;
+};
+
+const parseReleases = (json) => {
+  const seen = new Set();
+  const releases = [];
+  for (const item of collectRenderers(json, "musicTwoRowItemRenderer")) {
+    const browseId = item.navigationEndpoint?.browseEndpoint?.browseId;
+    if (!browseId?.startsWith("MPREb_") || seen.has(browseId)) continue;
+    seen.add(browseId);
+    const subtitle = runsText(item.subtitle);
+    const year = Number((subtitle.match(/\b(\d{4})\b/) || [])[1]) || null;
+    releases.push({ browseId, title: runsText(item.title), year });
+  }
+  return releases;
+};
+
+const parseTracks = (json, fallbackTitle) => {
+  const seen = new Set();
+  const tracks = [];
+  for (const item of collectRenderers(json, "musicResponsiveListItemRenderer")) {
+    const videoId = item.playlistItemData?.videoId
+      ?? item.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
+    if (!videoId || seen.has(videoId)) continue;
+    seen.add(videoId);
+    const title = (item.flexColumns ?? [])
+      .map((col) => runsText(col.musicResponsiveListItemFlexColumnRenderer?.text))
+      .filter(Boolean)[0] || fallbackTitle;
+    tracks.push({ videoId, title });
+  }
+  return tracks;
+};
+
+// Respaldo: álbumes/singles recientes de la discografía (p. ej. Romeo Santos,
+// cuyo shelf "Singles y EPs" se quedó en 2024 pero publicó un álbum en 2025).
+const fetchDiscographyTracks = async (artist, limit, cutoffYear) => {
+  const channelId = canonicalChannelId(artist.browseId || artist.channelId) || canonicalChannelId(artist.url);
+  if (!channelId) return [];
+  const json = await ytmBrowse(`MPAD${channelId}`);
+  if (!json) return [];
+  const releases = parseReleases(json)
+    .filter((release) => release.year == null || release.year >= cutoffYear)
+    .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+    .slice(0, 5);
+  const hits = [];
+  const seen = new Set();
+  for (const release of releases) {
+    const albumJson = await ytmBrowse(release.browseId);
+    if (!albumJson) continue;
+    for (const track of parseTracks(albumJson, release.title)) {
+      if (seen.has(track.videoId)) continue;
+      seen.add(track.videoId);
+      hits.push({ videoId: track.videoId, title: track.title, url: `https://music.youtube.com/watch?v=${track.videoId}`, year: release.year ?? null });
+      if (hits.length >= limit) return hits;
+    }
+  }
+  return hits;
+};
+
 const snap = await db.ref("artists").once("value");
 const artists = snap.val() || {};
 let totalNew = 0;
@@ -299,7 +392,19 @@ for (const [id, artist] of Object.entries(artists)) {
 
   const existing = Array.isArray(artist.songs) ? artist.songs : [];
   const existingIds = new Set(existing.map((s) => s.videoId || s.id).filter(Boolean));
-  const latest = await fetchSingles(artist, MAX);
+  const cutoffYear = new Date().getUTCFullYear() - 1;
+  let latest = await fetchSingles(artist, MAX);
+
+  // Si el shelf de singles no tiene nada de los últimos 2 años, usar la
+  // discografía (álbumes incluidos). Hay artistas cuyo shelf está congelado.
+  const hasRecentSingle = latest.some((s) => s.year == null || s.year >= cutoffYear);
+  if (!hasRecentSingle) {
+    const discography = await fetchDiscographyTracks(artist, MAX, cutoffYear);
+    if (discography.length) {
+      console.log(`${name}: sin singles recientes; usando discografía (${discography.length})`);
+      latest = discography;
+    }
+  }
 
   // si el scrape falla, NO borramos lo guardado
   const merged = (latest.length ? latest : existing).slice(0, MAX);

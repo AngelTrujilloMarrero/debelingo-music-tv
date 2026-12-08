@@ -274,6 +274,10 @@ disparado a diario por el Worker de Cloudflare en `scheduler/`) ejecuta
 `FIREBASE_DATABASE_URL`. Por artista con canal `UC…` lee la sección
 **«Singles y EPs»**, guarda **máx. 10** en `/artists/{id}/songs`
 (`songs[0]` = más nueva), `newVideoIds`, `lastChecked` y `meta/newSongs`.
+Si ese shelf no tiene estrenos de los últimos 2 años, lee la discografía
+(álbumes incluidos) vía InnerTube y toma las pistas de los lanzamientos
+recientes; así entran discos como el de Romeo Santos y Prince Royce (2025)
+aunque su shelf de singles esté congelado.
 La app muestra `X nuevas` / `0 nuevas` y usa `songs` sin scrapear en la TV.
 
 La fecha guardada es la **de creación/publicación en YouTube**
