@@ -15,6 +15,12 @@ data class SongHit(
     val durationSeconds: Long,
 )
 
+/** Vídeo de baja resolución para el fondo animado (sin audio). */
+data class BackgroundVideo(
+    val url: String,
+    val durationSeconds: Long,
+)
+
 /**
  * Spike: busca canciones en YouTube Music y resuelve la URL de audio.
  *
@@ -135,6 +141,32 @@ object YtMusic {
             ?: error("Sin pista de audio utilizable")
 
         return chosen.url ?: error("La pista de audio no tiene URL")
+    }
+
+    /**
+     * Vídeo de baja resolución para el fondo en bucle (Opción C).
+     * Prefiere video-only MP4 H.264 y la altura más pequeña (144–360p) para
+     * que la Mi Box de 2 GB no sufra decodificando el videoclip.
+     */
+    fun resolveBackgroundVideo(videoUrl: String): BackgroundVideo? {
+        val service = ServiceList.YouTube
+        val extractor = service.getStreamExtractor(videoUrl)
+        extractor.fetchPage()
+
+        val usable = (extractor.videoOnlyStreams + extractor.videoStreams)
+            .filter { it.format == MediaFormat.MPEG_4 }
+            .filter { !it.url.isNullOrBlank() }
+        if (usable.isEmpty()) return null
+
+        // H.264 primero (mejor soporte por hardware en la Mi Box).
+        val avc = usable.filter { it.codec?.contains("avc", ignoreCase = true) == true }
+        val pool = avc.ifEmpty { usable }
+        val chosen = pool.filter { it.height in 1..360 }.minByOrNull { it.height }
+            ?: pool.filter { it.height > 0 }.minByOrNull { it.height }
+            ?: pool.first()
+        val url = chosen.url ?: return null
+        val duration = runCatching { extractor.length }.getOrDefault(0L).coerceAtLeast(0L)
+        return BackgroundVideo(url, duration)
     }
 
     fun normalize(value: String): String = value

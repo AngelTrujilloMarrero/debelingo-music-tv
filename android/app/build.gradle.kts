@@ -10,8 +10,8 @@ android {
 
     // Una sola fuente de versión; CI inyecta -PappVersionName / -PappVersionCode
     // (tag vX.Y.Z → versionName=X.Y.Z, versionCode=major*10000+minor*100+patch).
-    val appVersionName = providers.gradleProperty("appVersionName").orElse("0.3.0").get()
-    val appVersionCode = providers.gradleProperty("appVersionCode").orElse("300").get().toInt()
+    val appVersionName = providers.gradleProperty("appVersionName").orElse("0.4.0").get()
+    val appVersionCode = providers.gradleProperty("appVersionCode").orElse("400").get().toInt()
 
     defaultConfig {
         applicationId = "com.debelingo.musictv"
@@ -98,6 +98,7 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
 

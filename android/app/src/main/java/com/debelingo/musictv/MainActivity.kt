@@ -43,20 +43,25 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +112,22 @@ private fun PlayerScreen() {
         }
     }
 
+    // Fondo (Opción C): segundo reproductor mudo con un fragmento en bucle.
+    val videoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, false)
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = false
+            // Si el respaldo usa un stream muxed, no decodificar su audio.
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
+    }
+    // Evita que un vídeo resuelto tarde pise la pista nueva.
+    val backgroundRequest = remember { AtomicInteger(0) }
+
     // Valores actuales para usar dentro de listeners no-composables.
     val queueRef = rememberUpdatedState(queue)
     val indexRef = rememberUpdatedState(index)
@@ -140,6 +161,10 @@ private fun PlayerScreen() {
             val track = q[n]
             positionMs = 0L
             durationMs = (track.durationSeconds.coerceAtLeast(0L)) * 1000L
+            // Corta el fondo anterior y marca esta petición como la vigente.
+            val videoRequest = backgroundRequest.incrementAndGet()
+            videoPlayer.stop()
+            videoPlayer.clearMediaItems()
             working = true
             status = "Cargando…"
             val audio = withContext(Dispatchers.IO) {
@@ -162,6 +187,33 @@ private fun PlayerScreen() {
             )
             player.prepare()
             player.play()
+
+            // El fondo se resuelve aparte para no retrasar el audio.
+            scope.launch {
+                val background = withContext(Dispatchers.IO) {
+                    runCatching { YtMusic.resolveBackgroundVideo(track.videoUrl) }
+                        .onFailure { Log.e("MusicTv", "No se pudo resolver vídeo de fondo", it) }
+                        .getOrNull()
+                } ?: return@launch
+                if (backgroundRequest.get() != videoRequest) return@launch
+                val (startMs, endMs) = backgroundClip(background.durationSeconds)
+                val item = MediaItem.Builder()
+                    .setUri(background.url)
+                    .apply {
+                        if (endMs > startMs) {
+                            setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(startMs)
+                                    .setEndPositionMs(endMs)
+                                    .build(),
+                            )
+                        }
+                    }
+                    .build()
+                videoPlayer.setMediaItem(item)
+                videoPlayer.prepare()
+                if (player.isPlaying) videoPlayer.play()
+            }
         }
     }
 
@@ -180,6 +232,7 @@ private fun PlayerScreen() {
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (playing) videoPlayer.play() else videoPlayer.pause()
                 Log.d("MusicTv", "onIsPlayingChanged=$playing")
             }
 
@@ -191,6 +244,7 @@ private fun PlayerScreen() {
         onDispose {
             player.removeListener(listener)
             player.release()
+            videoPlayer.release()
         }
     }
 
@@ -263,11 +317,44 @@ private fun PlayerScreen() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(32.dp),
+                .padding(innerPadding),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Fondo: fragmento en bucle del videoclip, mudo y atenuado.
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        player = videoPlayer
+                    }
+                },
+                modifier = Modifier.matchParentSize(),
+                onRelease = { view -> view.player = null },
+            )
+            // Degradado para que el texto siga siendo legible sobre el vídeo.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0x8C0B0B10),
+                                Color(0xC40B0B10),
+                                Color(0xF00B0B10),
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 // Banner de auto-actualización (estilo PerenkeGain).
                 updateInfo?.takeIf { it.available }?.let { info ->
                     Text(
@@ -488,6 +575,16 @@ private fun SongProgress(
             )
         }
     }
+}
+
+/** Fragmento de 15 s para el bucle; si el vídeo es corto, se repite entero. */
+private fun backgroundClip(durationSeconds: Long): Pair<Long, Long> {
+    val durationMs = durationSeconds * 1000L
+    if (durationMs <= 0L) return 0L to 0L
+    val clipMs = 15_000L
+    if (durationMs <= clipMs + 5_000L) return 0L to durationMs
+    val startMs = minOf(20_000L, durationMs / 4)
+    return startMs to minOf(startMs + clipMs, durationMs)
 }
 
 private fun formatDate(millis: Long): String {

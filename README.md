@@ -6,11 +6,13 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.2.11**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.4.0**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
-> sin tope de los **últimos 2 años naturales** (año actual + anterior), ordenada por novedad**
-> (`QueueBuilder`, construida con artistas en paralelo), **salto automático**,
-> **modo secuencial** + **botón «Aleatorio»** (aleatorio entre todas), **Pausa**,
+> sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
+> por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
+> automático**, **modo secuencial** + **botón «Aleatorio»** (aleatorio entre
+> todas), **minutero** (progreso, tiempo transcurrido y restante), **fondo con
+> un fragmento del videoclip en bucle** (mudo y atenuado), **Pausa**,
 > **Siguiente**, y **auto-actualización** desde GitHub Releases (botón
 > «Actualizar»). La TV usa las `songs` precomputadas por el cron; artistas
 > secuenciales (`Semaphore(1)`) con timeout por artista para la Mi Box de 2 GB.
