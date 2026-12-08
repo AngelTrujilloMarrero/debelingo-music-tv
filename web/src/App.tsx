@@ -112,7 +112,9 @@ export default function App() {
     if (!song.publishedAtMillis) return song.publishedYear ? String(song.publishedYear) : "sin fecha";
     const { yearOnly, year } = isYearOnlyDate(song);
     if (yearOnly) return String(song.publishedYear ?? year);
-    return new Date(song.publishedAtMillis).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+    // Las fechas de `youtube-next` son solo día (00:00 UTC): formatear en UTC
+    // evita que en husos negativos (Latinoamérica) se muestre el día anterior.
+    return new Date(song.publishedAtMillis).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
   };
 
   async function handleAdd(input: ArtistInput) {
