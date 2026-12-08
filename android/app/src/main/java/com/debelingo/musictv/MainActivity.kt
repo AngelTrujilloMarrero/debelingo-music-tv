@@ -7,17 +7,23 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.focus.onFocusChanged
@@ -48,6 +54,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,6 +86,9 @@ private fun PlayerScreen() {
     var isPlaying by remember { mutableStateOf(false) }
     // Modo aleatorio: siguiente canción al azar entre todas las de la cola.
     var aleatorio by remember { mutableStateOf(false) }
+    // Minutero: posición actual y duración de la pista en curso.
+    var positionMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
 
     // Auto-actualización (estilo PerenkeGain): GitHub Releases + instalar APK.
     var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
@@ -128,6 +138,8 @@ private fun PlayerScreen() {
             val n = ((target % q.size) + q.size) % q.size
             index = n
             val track = q[n]
+            positionMs = 0L
+            durationMs = (track.durationSeconds.coerceAtLeast(0L)) * 1000L
             working = true
             status = "Cargando…"
             val audio = withContext(Dispatchers.IO) {
@@ -142,7 +154,12 @@ private fun PlayerScreen() {
                 return@launch
             }
             status = "Sonando"
-            player.setMediaItem(MediaItem.fromUri(audio))
+            player.setMediaItem(
+                MediaItem.Builder()
+                    .setUri(audio)
+                    .setMediaId(track.videoId)
+                    .build(),
+            )
             player.prepare()
             player.play()
         }
@@ -151,6 +168,10 @@ private fun PlayerScreen() {
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    val d = player.duration
+                    if (d > 0) durationMs = d
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     // Autoavance a la siguiente (secuencial o aleatorio).
                     playIndex(nextIndex(indexRef.value))
@@ -222,6 +243,21 @@ private fun PlayerScreen() {
     }
 
     val current = queue.getOrNull(index)
+
+    // Minutero: refresca la posición mientras suena y al pausar/cambiar de pista.
+    LaunchedEffect(current, isPlaying) {
+        while (true) {
+            val loadedId = player.currentMediaItem?.mediaId
+            if (loadedId != null && loadedId == current?.videoId) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                val d = player.duration
+                if (d > 0) durationMs = d
+            } else {
+                positionMs = 0L
+            }
+            delay(if (isPlaying) 500L else 1000L)
+        }
+    }
 
     Scaffold(containerColor = Color(0xFF0B0B10)) { innerPadding ->
         Box(
@@ -326,6 +362,16 @@ private fun PlayerScreen() {
                             color = if (newCount > 0) Color(0xFFC4B5FD) else Color(0xFF9A9AA8),
                         )
                         Spacer(Modifier.height(24.dp))
+                        if (current != null) {
+                            SongProgress(
+                                positionMs = positionMs,
+                                durationMs = durationMs,
+                                modifier = Modifier
+                                    .widthIn(max = 560.dp)
+                                    .fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(24.dp))
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             TvButton(
                                 onClick = { if (isPlaying) player.pause() else player.play() },
@@ -398,9 +444,67 @@ private fun MusicTvTheme(content: @Composable () -> Unit) {
     )
 }
 
+/** Minutero: barra de progreso + tiempo transcurrido y lo que queda. */
+@Composable
+private fun SongProgress(
+    positionMs: Long,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val total = durationMs.coerceAtLeast(0L)
+    val position = if (total > 0) positionMs.coerceIn(0L, total) else 0L
+    val fraction = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val remaining = (total - position).coerceAtLeast(0L)
+
+    Column(modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF2A2A3A)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(Color(0xFF8B7CFF)),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatClock(position),
+                fontSize = 12.sp,
+                color = Color(0xFFC4B5FD),
+            )
+            Text(
+                text = if (total > 0) "quedan ${formatClock(remaining)}" else "duración desconocida",
+                fontSize = 12.sp,
+                color = Color(0xFF9A9AA8),
+            )
+        }
+    }
+}
+
 private fun formatDate(millis: Long): String {
     val fmt = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("es", "ES"))
     return fmt.format(java.util.Date(millis))
+}
+
+private fun formatClock(ms: Long): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
+    }
 }
 
 @Suppress("unused")
