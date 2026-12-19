@@ -6,16 +6,17 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.4.0**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.5.0**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
 > por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
 > automático**, **modo secuencial** + **botón «Aleatorio»** (aleatorio entre
 > todas), **minutero** (progreso, tiempo transcurrido y restante), **fondo con
 > un fragmento del videoclip en bucle** (mudo y atenuado), **Pausa**,
-> **Siguiente**, y **auto-actualización** desde GitHub Releases (botón
-> «Actualizar»). La TV usa las `songs` precomputadas por el cron; artistas
-> secuenciales (`Semaphore(1)`) con timeout por artista para la Mi Box de 2 GB.
+> **Siguiente**, **«No me gusta» con deshacer y pantalla de descartados**, y
+> **auto-actualización** desde GitHub Releases (botón «Actualizar»). La TV usa
+> las `songs` precomputadas por el cron; artistas secuenciales
+> (`Semaphore(1)`) con timeout por artista para la Mi Box de 2 GB.
 
 ---
 
@@ -360,6 +361,28 @@ La reproducción es **secuencial** (orden de la cola) o **aleatoria** con el
 botón **«Aleatorio»** (shuffle: siguiente al azar entre todas, sin repetir la
 actual; autoavance respeta el modo), siempre sobre esa cola.
 
+## «No me gusta»: temas descartados
+
+El botón **«No me gusta»** quita la canción actual de la cola, pasa a la
+siguiente y la recuerda para que **no vuelva a reproducirse** ni al reiniciar la
+app: `QueueBuilder` excluye sus `videoId` al reconstruir la cola. Justo después
+aparece **«Deshacer»** en el mismo sitio del mando (durante 8 s) por si fue un
+pulsación accidental.
+
+El botón **«Descartados (N)»** abre una pantalla con todos los temas rechazados
+y un botón **«Restaurar»** por tema. Al restaurar, la canción vuelve a entrar en
+la cola en su posición por fecha de publicación (o al final si no tiene fecha).
+El botón **Back** del mando también vuelve al reproductor.
+
+- La lista negra es **local de esta TV** (`SharedPreferences`, un JSON con
+  `videoId`, título, artista, URL y fecha). **La TV sigue sin escribir en
+  Firebase**: un descarte no se sincroniza con otras TVs ni con el panel web.
+- Los descartes sobreviven a reinicios de la app, pero no a un «borrar datos»
+  de la aplicación (y `allowBackup=false`, así que tampoco se restauran con un
+  backup de Android).
+- Para quitar un tema de forma permanente para todas las TVs, hay que borrarlo
+  de las `songs` del artista en Firebase (el cron lo volvería a añadir).
+
 ## Roadmap
 
 - [x] Leer artistas de Firebase por REST.
@@ -374,6 +397,7 @@ actual; autoavance respeta el modo), siempre sobre esa cola.
 - [x] Arranque ligero en Mi Box 2 GB: `Semaphore(1)`, timeout 30 s/artista y sin scrape HTML en la TV.
 - [x] Salto automático al terminar (`STATE_ENDED`).
 - [x] Modo secuencial + **botón «Aleatorio»** (aleatorio entre todas, sin repetir la actual).
+- [x] **«No me gusta»** con deshacer temporal y pantalla de «Descartados» para restaurar: lista negra local por `videoId`, excluida al construir la cola.
 - [x] Auto-actualización desde **GitHub Releases** (botón «Actualizar», `REQUEST_INSTALL_PACKAGES`, confirmación del usuario).
 - [x] CI que publica **GitHub Releases** con APK en tag `v*` (`.github/workflows/release.yml`).
 - [x] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist` y al cron `new-songs`.

@@ -21,17 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +37,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +90,15 @@ private fun PlayerScreen() {
     // Minutero: posición actual y duración de la pista en curso.
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+
+    // «No me gusta»: lista negra LOCAL (la TV nunca escribe en Firebase).
+    val dislikedStore = remember { DislikedSongsStore(context) }
+    var disliked by remember { mutableStateOf(dislikedStore.all()) }
+    // Deshacer temporal: se ofrece en el mismo hueco del botón para no perder
+    // el foco del mando. Se caduca a los 8 s.
+    var undo by remember { mutableStateOf<DislikeUndo?>(null) }
+    var screen by remember { mutableStateOf(PlayerScreenKind.Player) }
+    val descartadosFocus = remember { FocusRequester() }
 
     // Auto-actualización (estilo PerenkeGain): GitHub Releases + instalar APK.
     var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
@@ -217,6 +222,94 @@ private fun PlayerScreen() {
         }
     }
 
+    /** Descarta la canción actual, la saca de la cola y pasa a la siguiente. */
+    fun dislikeCurrent() {
+        val track = queue.getOrNull(index) ?: return
+        if (working || dislikedStore.contains(track.videoId)) return
+
+        // Elegir el siguiente sobre la cola YA sin la canción descartada:
+        // en secuencial es la que estaba justo detrás; en aleatorio, una
+        // cualquier de las restantes (no puede repetir la actual porque ya no está).
+        val remaining = queue.filterNot { it.videoId == track.videoId }
+        val nextVideoId = if (aleatorio) {
+            remaining.randomOrNull()?.videoId
+        } else {
+            (remaining.getOrNull(index) ?: remaining.firstOrNull())?.videoId
+        }
+
+        dislikedStore.add(
+            DislikedSong(
+                videoId = track.videoId,
+                title = track.title,
+                artist = track.artist,
+                uploader = track.uploader,
+                videoUrl = track.videoUrl,
+                durationSeconds = track.durationSeconds,
+                publishedAtMillis = track.publishedAtMillis,
+                dislikedAt = System.currentTimeMillis(),
+            ),
+        )
+        disliked = dislikedStore.all()
+        undo = DislikeUndo(track = track, position = index)
+        queue = remaining
+        player.pause()
+        status = "Tema descartado"
+        if (nextVideoId == null) {
+            player.stop()
+            videoPlayer.stop()
+            working = false
+            status = "No quedan canciones. Revisa «Descartados» para recuperarlas."
+        } else {
+            playIndex(remaining.indexOfFirst { it.videoId == nextVideoId })
+        }
+    }
+
+    /** Revierte el último descarte y devuelve la canción a su posición. */
+    fun undoDislike() {
+        val pending = undo ?: return
+        dislikedStore.remove(pending.track.videoId)
+        disliked = dislikedStore.all()
+        val restored = queue.toMutableList()
+        restored.add(pending.position.coerceIn(0, restored.size), pending.track)
+        queue = restored.toList()
+        // Mantener el índice apuntando a lo que suena ahora (puede haber
+        // cambiado de tema durante la ventana de deshacer).
+        player.currentMediaItem?.mediaId?.let { playingId ->
+            val i = queue.indexOfFirst { it.videoId == playingId }
+            if (i >= 0) index = i
+        }
+        undo = null
+        status = "Sonando"
+    }
+
+    /** Restaura un tema desde la pantalla «Descartados» y lo reinserta por fecha. */
+    fun restoreDisliked(videoId: String) {
+        val song = disliked.firstOrNull { it.videoId == videoId } ?: return
+        dislikedStore.remove(videoId)
+        disliked = dislikedStore.all()
+        if (queue.any { it.videoId == videoId }) return
+        val track = song.toTrack()
+        val restored = queue.toMutableList()
+        var pos = restored.indexOfFirst {
+            (it.publishedAtMillis ?: 0L) < (track.publishedAtMillis ?: 0L)
+        }
+        if (pos < 0) pos = restored.size
+        restored.add(pos, track)
+        queue = restored.toList()
+        if (pos <= index) index += 1
+    }
+
+    LaunchedEffect(undo) {
+        if (undo == null) return@LaunchedEffect
+        delay(8_000L)
+        undo = null
+    }
+
+    // Al volver de «Descartados», devolver el foco a su botón.
+    LaunchedEffect(screen) {
+        if (screen == PlayerScreenKind.Player) runCatching { descartadosFocus.requestFocus() }
+    }
+
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -281,13 +374,17 @@ private fun PlayerScreen() {
         working = true
         status = "Comprobando novedades…"
         val built = withContext(Dispatchers.IO) {
-            runCatching { QueueBuilder.build(source) }
+            runCatching { QueueBuilder.build(source, dislikedStore.ids()) }
                 .onFailure { Log.e("MusicTv", "Error construyendo cola", it) }
                 .getOrDefault(emptyList())
         }
         if (built.isEmpty()) {
             working = false
-            status = "No se encontraron canciones."
+            status = if (dislikedStore.all().isNotEmpty()) {
+                "No quedan canciones. Revisa «Descartados» para recuperarlas."
+            } else {
+                "No se encontraron canciones."
+            }
             return@LaunchedEffect
         }
         queue = built
@@ -448,6 +545,14 @@ private fun PlayerScreen() {
                             fontSize = 12.sp,
                             color = if (newCount > 0) Color(0xFFC4B5FD) else Color(0xFF9A9AA8),
                         )
+                        if (undo != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Tema descartado · Pulsa «Deshacer» para recuperarlo",
+                                fontSize = 12.sp,
+                                color = Color(0xFFFBBF24),
+                            )
+                        }
                         Spacer(Modifier.height(24.dp))
                         if (current != null) {
                             SongProgress(
@@ -484,51 +589,42 @@ private fun PlayerScreen() {
                                 enabled = current != null,
                             ) { Text(if (aleatorio) "Aleatorio ✓" else "Aleatorio") }
                         }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // «No me gusta» y «Deshacer» comparten hueco: el foco
+                            // no salta cuando aparece la opción de deshacer.
+                            if (undo != null) {
+                                TvButton(onClick = { undoDislike() }) { Text("Deshacer") }
+                            } else {
+                                TvButton(
+                                    onClick = { dislikeCurrent() },
+                                    enabled = current != null,
+                                ) { Text("No me gusta") }
+                            }
+
+                            TvButton(
+                                onClick = { screen = PlayerScreenKind.Descartados },
+                                modifier = Modifier.focusRequester(descartadosFocus),
+                            ) { Text("Descartados (${disliked.size})") }
+                        }
                     }
                 }
             }
         }
+
+        // Pantalla de gestión de la lista negra, encima del reproductor.
+        if (screen == PlayerScreenKind.Descartados) {
+            DislikedSongsScreen(
+                songs = disliked,
+                onRestore = { restoreDisliked(it) },
+                onBack = { screen = PlayerScreenKind.Player },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            )
+        }
     }
-}
-
-/** Botón Android TV: cambia de color cuando tiene el foco (para saber dónde estás). */
-@Composable
-private fun TvButton(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val normal = Color(0xFF8B7CFF)      // primary
-    val focusBg = Color(0xFFFFD54F)     // acento al estar marcado
-    val focusFg = Color(0xFF0B0B10)
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (focused) focusBg else normal,
-            contentColor = if (focused) focusFg else Color.White,
-            disabledContainerColor = Color(0xFF3A3A48),
-            disabledContentColor = Color(0xFF9A9AA8),
-        ),
-        content = content,
-    )
-}
-
-@Composable
-private fun MusicTvTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFF8B7CFF),
-            onPrimary = Color.White,
-            background = Color(0xFF0B0B10),
-            surface = Color(0xFF15151D),
-            onSurface = Color(0xFFEDEDF2),
-        ),
-        content = content,
-    )
 }
 
 /** Minutero: barra de progreso + tiempo transcurrido y lo que queda. */
@@ -603,6 +699,11 @@ private fun formatClock(ms: Long): String {
         String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
     }
 }
+
+private enum class PlayerScreenKind { Player, Descartados }
+
+/** Descarte pendiente de deshacer; se guarda su posición para reinsertarlo. */
+private data class DislikeUndo(val track: Track, val position: Int)
 
 @Suppress("unused")
 private fun formatDuration(seconds: Long): String {

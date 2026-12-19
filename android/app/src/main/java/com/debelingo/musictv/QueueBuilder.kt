@@ -21,6 +21,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Solo cuentan las que tienen fecha de publicación (`publishedAtMillis`)
  *   dentro de la ventana; sin fecha o anteriores quedan fuera.
  * - Dedupe por videoId conservando la más reciente.
+ * - Excluye los `videoId` marcados como «No me gusta» en esta TV (lista negra
+ *   local), para que no vuelvan a entrar al reconstruir la cola.
  */
 object QueueBuilder {
     private const val PER_ARTIST = 10
@@ -42,7 +44,10 @@ object QueueBuilder {
         return cal.timeInMillis
     }
 
-    suspend fun build(artists: List<Artist>): List<Track> = coroutineScope {
+    suspend fun build(
+        artists: List<Artist>,
+        excludedVideoIds: Set<String> = emptySet(),
+    ): List<Track> = coroutineScope {
         if (artists.isEmpty()) return@coroutineScope emptyList()
 
         // Topo de concurrencia. `Semaphore(1)` = artistas secuenciales en
@@ -77,7 +82,7 @@ object QueueBuilder {
         val deduped = LinkedHashMap<String, Track>()
         inWindow.forEach { if (it.videoId.isNotBlank()) deduped.putIfAbsent(it.videoId, it) }
 
-        deduped.values.toList()
+        deduped.values.filterNot { it.videoId in excludedVideoIds }
     }
 
     private suspend fun artistTracks(artist: Artist): List<Track> {

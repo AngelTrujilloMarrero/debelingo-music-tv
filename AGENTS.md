@@ -22,7 +22,7 @@ Incluye un panel web interno para dar de alta, editar y borrar artistas.
 - `.github/workflows/` — `new-songs.yml`, `pages.yml`, `release.yml`.
 - `docs/` — Captura del prototipo.
 
-Estado: prototipo funcional (v0.4.0). Idioma de la documentación: español.
+Estado: prototipo funcional (v0.5.0). Idioma de la documentación: español.
 
 ## Mapa del sistema (no romperlo)
 
@@ -43,6 +43,10 @@ Android TV (Compose + Media3) --busca y resuelve audio--> YouTube Music
   través de NewPipeExtractor.
 - **La TV no scrapea novedades.** Usa las `songs` precomputadas por el cron
   (`/artists/{id}/songs`, máximo 10 por artista, `songs[0]` = más nueva).
+- **La lista de temas rechazados («No me gusta») es local de la TV**
+  (`SharedPreferences` en `DislikedSongsStore.kt`, clave `videoId`). No se
+  escribe en Firebase: la web no tiene que gestionarla y la TV mantiene su
+  rol de solo lectura. `QueueBuilder` excluye esos ids al construir la cola.
 
 ## Reglas de código
 
@@ -70,6 +74,7 @@ Android TV (Compose + Media3) --busca y resuelve audio--> YouTube Music
   artista (30 s) y sin scrapeo de HTML en la TV.
 - Interfaz pensada para mando: navegación por foco y botones grandes.
   No rompas el foco ni los controles de Pausa / Siguiente / Aleatorio.
+  «No me gusta» y «Deshacer» comparten hueco justo para no perder el foco.
 - La reproducción es secuencial o aleatoria; el autoavance respeta el modo.
 
 ## Cron diario de novedades (`new-songs`)
