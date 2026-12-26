@@ -51,13 +51,17 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,32 +110,50 @@ private fun PlayerScreen() {
     var updateMessage by remember { mutableStateOf<String?>(null) }
 
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(YoutubeAudioDataSourceFactory()),
             )
-        }
+            .build().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    true,
+                )
+            }
     }
 
     // Fondo (Opción C): segundo reproductor mudo con un fragmento en bucle.
     val videoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, false)
-            volume = 0f
-            repeatMode = Player.REPEAT_MODE_ONE
-            playWhenReady = false
-            // Si el respaldo usa un stream muxed, no decodificar su audio.
-            trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                .build()
-        }
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(YoutubeAudioDataSourceFactory()),
+            )
+            .build().apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, false)
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+                playWhenReady = false
+                // Si el respaldo usa un stream muxed, no decodificar su audio.
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build()
+            }
     }
     // Evita que un vídeo resuelto tarde pise la pista nueva.
     val backgroundRequest = remember { AtomicInteger(0) }
+
+    // Serializa la carga de audio: cancela la resolución anterior y descarta
+    // resultados obsoletos para que dos `setMediaItem` no compitan en ExoPlayer.
+    val playRequest = remember { AtomicInteger(0) }
+    val playJob = remember { AtomicReference<Job?>(null) }
+    // Reintentos acotados por canción si el stream falla (403 / URL caducada).
+    val retryCounts = remember { mutableMapOf<String, Int>() }
+    var consecutiveErrors by remember { mutableStateOf(0) }
 
     // Valores actuales para usar dentro de listeners no-composables.
     val queueRef = rememberUpdatedState(queue)
@@ -157,9 +179,11 @@ private fun PlayerScreen() {
     }
 
     fun playIndex(target: Int) {
-        scope.launch {
+        playJob.get()?.cancel()
+        val request = playRequest.incrementAndGet()
+        val job = scope.launch {
             val q = queue
-            Log.d("MusicTv", "playIndex target=$target size=${q.size}")
+            Log.d("MusicTv", "playIndex target=$target size=${q.size} request=$request")
             if (q.isEmpty()) return@launch
             val n = ((target % q.size) + q.size) % q.size
             index = n
@@ -177,13 +201,24 @@ private fun PlayerScreen() {
                     .onFailure { Log.e("MusicTv", "No se pudo resolver audio", it) }
                     .getOrNull()
             }
-            working = false
+            // Una petición más reciente (botón, autoavance o reintento) dejó
+            // obsoleta esta resolución: no tocar el reproductor.
+            if (request != playRequest.get() || !isActive) return@launch
             Log.d("MusicTv", "resolved audio=${audio?.take(40)} track=${track.title}")
             if (audio == null) {
+                if (q.size <= 1) {
+                    working = false
+                    status = "No se pudo cargar esta canción."
+                    return@launch
+                }
                 playIndex(n + 1)
                 return@launch
             }
+            working = false
             status = "Sonando"
+            // Limpia STATE_ENDED y errores previos: sin este stop(), play()
+            // puede ser un no-op y dejar la canción en silencio.
+            player.stop()
             player.setMediaItem(
                 MediaItem.Builder()
                     .setUri(audio)
@@ -220,6 +255,7 @@ private fun PlayerScreen() {
                 if (player.isPlaying) videoPlayer.play()
             }
         }
+        playJob.set(job)
     }
 
     /** Descarta la canción actual, la saca de la cola y pasa a la siguiente. */
@@ -316,9 +352,20 @@ private fun PlayerScreen() {
                 if (playbackState == Player.STATE_READY) {
                     val d = player.duration
                     if (d > 0) durationMs = d
+                    consecutiveErrors = 0
+                    player.currentMediaItem?.mediaId?.let { retryCounts.remove(it) }
                 }
                 if (playbackState == Player.STATE_ENDED) {
-                    // Autoavance a la siguiente (secuencial o aleatorio).
+                    // Solo autoavanza si no hay otra carga en vuelo y terminó la
+                    // canción seleccionada: evita saltar una pista por un evento
+                    // STATE_ENDED obsoleto.
+                    if (playJob.get()?.isActive == true) return
+                    val endedId = player.currentMediaItem?.mediaId
+                    val selectedId = queueRef.value.getOrNull(indexRef.value)?.videoId
+                    if (endedId != null && endedId != selectedId) {
+                        val i = queueRef.value.indexOfFirst { it.videoId == endedId }
+                        if (i >= 0) index = i
+                    }
                     playIndex(nextIndex(indexRef.value))
                 }
             }
@@ -331,6 +378,28 @@ private fun PlayerScreen() {
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Log.e("MusicTv", "onPlayerError ${error.errorCodeName}: ${error.message}", error)
+                // Un 403 o una URL caducada deja el reproductor parado sin
+                // autoavance. Reintenta la MISMA canción con una URL fresca y,
+                // si persiste, pasa a la siguiente respetando el modo.
+                val selectedId = queueRef.value.getOrNull(indexRef.value)?.videoId
+                val failedId = player.currentMediaItem?.mediaId ?: selectedId
+                if (failedId == null || failedId != selectedId) return
+                consecutiveErrors += 1
+                if (consecutiveErrors > (queueRef.value.size * 2).coerceAtLeast(2)) {
+                    playJob.get()?.cancel()
+                    player.stop()
+                    videoPlayer.stop()
+                    working = false
+                    status = "No se pudo reproducir. Comprueba la conexión."
+                    return
+                }
+                if ((retryCounts[failedId] ?: 0) == 0) {
+                    retryCounts[failedId] = 1
+                    Log.w("MusicTv", "Reintentando audio de $failedId tras ${error.errorCodeName}")
+                    playIndex(indexRef.value)
+                } else {
+                    playIndex(nextIndex(indexRef.value))
+                }
             }
         }
         player.addListener(listener)

@@ -18,7 +18,19 @@ class OkHttpDownloader(
         .build(),
 ) : Downloader() {
 
+    companion object {
+        /** Cabeceras de la última petición a YouTube; se reutilizan al pedir
+         *  el stream de audio desde ExoPlayer para no provocar 403 por UA distinto. */
+        @Volatile
+        var lastRequestHeaders: Map<String, String> = emptyMap()
+            private set
+    }
+
     override fun execute(request: Request): Response {
+        val playbackHeaders = listOf("User-Agent", "Referer")
+            .mapNotNull { name -> request.headers()[name]?.firstOrNull()?.let { name to it } }
+            .toMap()
+        if (playbackHeaders.isNotEmpty()) lastRequestHeaders = playbackHeaders
         val method = request.httpMethod()
         val contentType = request.headers()["Content-Type"]
             ?.firstOrNull()

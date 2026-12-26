@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.5.0**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.5.1**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
 > por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
@@ -323,11 +323,14 @@ gh secret set YOUTUBE_DATA_API_KEY
 ```
 
 > **Sonido (nota honesta):** `onIsPlayingChanged=true`/`AudioTrack` no garantizan
-> audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS`, `onPlayerError` **no
-> recupera**, se pasa `MediaItem.fromUri` **sin cabeceras**, y Android 16 registra
-> `AudioHardening background playback would be muted`. Revisa volumen del
-> emulador y del sistema; pendiente mejora (reintento/auto-advance +
-> cabeceras). Ver roadmap.
+> audio. Se ha visto `ERROR_CODE_IO_BAD_HTTP_STATUS` (URL de audio rechazada con
+> 403) y Android 16 registra `AudioHardening background playback would be muted`.
+> Desde **v0.5.1**, las peticiones de audio de ExoPlayer reutilizan las cabeceras
+> (`User-Agent`/`Referer`) de la extracción de NewPipe y `onPlayerError` reintenta
+> la misma canción con URL fresca (1 vez) antes de autoavanzar; las cargas de
+> audio van serializadas para que un resultado tardío no pise la pista vigente.
+> Si aun así no hay sonido, revisa el volumen del emulador y del sistema; queda
+> pendiente `ResolvingDataSource` + precarga (ver roadmap).
 
 ## Compatibilidad con la Mi Box de 1ª generación
 
@@ -402,8 +405,8 @@ El botón **Back** del mando también vuelve al reproductor.
 - [x] CI que publica **GitHub Releases** con APK en tag `v*` (`.github/workflows/release.yml`).
 - [x] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist` y al cron `new-songs`.
 - [x] Fecha de creación en YouTube (`publishedAtMillis`) separada de `addedAt`/`lastChecked`; backfill local verificado (225 exactas).
+- [x] Reintento/auto-advance en `onPlayerError`, cabeceras HTTP de stream y cargas de audio serializadas (v0.5.1; ver nota de sonido).
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
-- [ ] Reintento/auto-advance en `onPlayerError` y cabeceras HTTP de stream (ver nota de sonido).
 - [ ] Caché local de la cola para arranques rápidos.
 - [ ] Pantalla «ahora suena» con carátula y controles de mando.
 
