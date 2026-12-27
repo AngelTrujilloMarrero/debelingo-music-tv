@@ -87,14 +87,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MusicTvTheme {
-                PlayerScreen()
+                PlayerScreen(onClose = { finishAndRemoveTask() })
             }
         }
     }
 }
 
 @Composable
-private fun PlayerScreen() {
+private fun PlayerScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -740,6 +740,16 @@ private fun PlayerScreen() {
                                 onClick = { screen = PlayerScreenKind.Descartados },
                                 modifier = Modifier.focusRequester(descartadosFocus),
                             ) { Text("Descartados (${disliked.size})") }
+
+                            TvButton(
+                                contentPadding = buttonPadding,
+                                onClick = {
+                                    playJob.get()?.cancel()
+                                    player.stop()
+                                    videoPlayer.stop()
+                                    onClose()
+                                },
+                            ) { Text("Salir") }
                         }
                     }
                 }

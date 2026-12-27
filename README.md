@@ -6,15 +6,16 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.5.3**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.5.4**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
 > por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
 > automático**, **modo secuencial** + **botón «Aleatorio»** (aleatorio entre
 > todas), **minutero** (progreso, tiempo transcurrido y restante), **fondo con
 > un fragmento del videoclip en bucle** (mudo y atenuado), **Pausa**,
-> **Siguiente**, **«No me gusta» con deshacer y pantalla de descartados**, y
-> **auto-actualización** desde GitHub Releases (botón «Actualizar»). La TV usa
+> **Siguiente**, **«No me gusta» con deshacer y pantalla de descartados**,
+> **botón «Salir»** para cerrar la app y **auto-actualización** desde GitHub
+> Releases (botón «Actualizar»). La TV usa
 > las `songs` precomputadas por el cron; artistas secuenciales
 > (`Semaphore(1)`) con timeout por artista para la Mi Box de 2 GB.
 
@@ -417,6 +418,7 @@ El botón **Back** del mando también vuelve al reproductor.
 - [x] Fecha de creación en YouTube (`publishedAtMillis`) separada de `addedAt`/`lastChecked`; backfill local verificado (225 exactas).
 - [x] Reintento/auto-advance en `onPlayerError`, cabeceras HTTP de stream y cargas de audio serializadas (v0.5.1; ver nota de sonido).
 - [x] Interfaz adaptable a móvil (< 600 dp de ancho / < 450 dp de alto), scroll sin recortes y orientación libre en móvil, TV siempre en horizontal (v0.5.2–v0.5.3).
+- [x] Botón «Salir» que detiene la reproducción y cierra la aplicación (v0.5.4).
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
 - [ ] Caché local de la cola para arranques rápidos.
 - [ ] Pantalla «ahora suena» con carátula y controles de mando.
