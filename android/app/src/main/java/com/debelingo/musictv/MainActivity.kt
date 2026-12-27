@@ -3,6 +3,9 @@
 package com.debelingo.musictv
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +78,12 @@ import java.util.concurrent.atomic.AtomicReference
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // TV siempre en horizontal; en móvil se respeta la orientación del
+        // dispositivo (vertical o horizontal) sin forzar landscape.
+        val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+                Configuration.UI_MODE_TYPE_TELEVISION
+        if (isTv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         enableEdgeToEdge()
         setContent {
             MusicTvTheme {
@@ -494,14 +504,20 @@ private fun PlayerScreen() {
                 .padding(innerPadding),
             contentAlignment = Alignment.Center,
         ) {
-            // Móvil (<600 dp): márgenes y botones más compactos; en TV se
-            // conservan los tamaños grandes pensados para el mando.
+            // Móvil (<600 dp) y pantallas bajas (<450 dp, p. ej. móvil en
+            // horizontal): más compacto; en TV se conservan los tamaños
+            // grandes pensados para el mando.
             val compact = maxWidth < 600.dp
+            val short = maxHeight < 450.dp
             val edgePadding = if (compact) 16.dp else 32.dp
             val buttonGap = if (compact) 8.dp else 12.dp
-            val sectionGap = if (compact) 16.dp else 24.dp
+            val sectionGap = when {
+                short -> 8.dp
+                compact -> 16.dp
+                else -> 24.dp
+            }
             val buttonPadding = if (compact) {
-                PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                PaddingValues(horizontal = 12.dp, vertical = if (short) 4.dp else 8.dp)
             } else {
                 ButtonDefaults.ContentPadding
             }
@@ -537,9 +553,14 @@ private fun PlayerScreen() {
                     ),
             )
             Column(
+                // heightIn(max) ANTES del scroll: limita el contenedor a la
+                // altura de la pantalla para que el scroll funcione dentro de
+                // los límites y no recorte los botones inferiores al centrar.
                 modifier = Modifier
-                    .padding(edgePadding)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(edgePadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Banner de auto-actualización (estilo PerenkeGain).
@@ -604,24 +625,28 @@ private fun PlayerScreen() {
                         }
                         Text(
                             text = current?.title ?: "—",
-                            fontSize = if (compact) 20.sp else 24.sp,
+                            fontSize = when {
+                                short -> 18.sp
+                                compact -> 20.sp
+                                else -> 24.sp
+                            },
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFEDEDF2),
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(if (short) 2.dp else 4.dp))
                         Text(
                             text = current?.artist ?: "",
                             fontSize = if (compact) 14.sp else 15.sp,
                             color = Color(0xFF9A9AA8),
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(if (short) 2.dp else 4.dp))
                         if (current?.publishedAtMillis != null) {
                             Text(
                                 text = "Publicada: ${formatDate(current.publishedAtMillis!!)}",
                                 fontSize = 13.sp,
                                 color = Color(0xFFC4B5FD),
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(if (short) 2.dp else 4.dp))
                         }
                         Text(
                             text = status + if (queue.isNotEmpty()) "  ·  ${index + 1}/${queue.size}" else "",
@@ -630,14 +655,14 @@ private fun PlayerScreen() {
                         )
                         // Auto-... novedades: cuántas nuevas hay o si no hay.
                         val newCount = artists.sumOf { it.newVideoIds.size }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(if (short) 2.dp else 4.dp))
                         Text(
                             text = if (newCount > 0) "$newCount nuevas" else "0 nuevas",
                             fontSize = 12.sp,
                             color = if (newCount > 0) Color(0xFFC4B5FD) else Color(0xFF9A9AA8),
                         )
                         if (undo != null) {
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(if (short) 2.dp else 4.dp))
                             Text(
                                 text = "Tema descartado · Pulsa «Deshacer» para recuperarlo",
                                 fontSize = 12.sp,
@@ -690,7 +715,7 @@ private fun PlayerScreen() {
                             ) { Text(if (aleatorio) "Aleatorio ✓" else "Aleatorio") }
                         }
 
-                        Spacer(Modifier.height(buttonGap + 4.dp))
+                        Spacer(Modifier.height(if (short) buttonGap else buttonGap + 4.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(buttonGap),
                             verticalArrangement = Arrangement.spacedBy(buttonGap),

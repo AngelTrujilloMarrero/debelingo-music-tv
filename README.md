@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.5.2**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.5.3**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
 > por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
@@ -332,10 +332,15 @@ gh secret set YOUTUBE_DATA_API_KEY
 > Si aun así no hay sonido, revisa el volumen del emulador y del sistema; queda
 > pendiente `ResolvingDataSource` + precarga (ver roadmap).
 
-> **Pantallas pequeñas (v0.5.2):** la interfaz detecta anchos < 600 dp y reduce
-> márgenes, tamaño de letra y relleno de los botones; las filas de controles usan
-> `FlowRow` para envolver los botones en lugar de recortarlos en móvil. En TV
-> (≥ 600 dp) se mantienen los tamaños grandes y la fila única pensada para mando.
+> **Pantallas pequeñas (v0.5.2–v0.5.3):** la interfaz detecta anchos < 600 dp y
+> alturas < 450 dp y reduce márgenes, tamaño de letra y relleno de los botones;
+> las filas de controles usan `FlowRow` para envolver los botones en lugar de
+> recortarlos en móvil. El contenido desplazable queda limitado a la altura de la
+> pantalla, así que en móvil en horizontal ningún botón queda cortado por abajo.
+> **Desde v0.5.3** el manifiesto ya no fuerza `landscape`: la TV sigue siempre en
+> horizontal (bloqueo solo en dispositivos leanback/TV) y el móvil abre en
+> vertical o horizontal según cómo lo tengas. En TV (≥ 600 dp) se mantienen los
+> tamaños grandes y la fila única pensada para mando.
 
 ## Compatibilidad con la Mi Box de 1ª generación
 
@@ -411,7 +416,7 @@ El botón **Back** del mando también vuelve al reproductor.
 - [x] `SinglesAndEps` (shelf «Singles y EPs») enganchado a `songsForArtist` y al cron `new-songs`.
 - [x] Fecha de creación en YouTube (`publishedAtMillis`) separada de `addedAt`/`lastChecked`; backfill local verificado (225 exactas).
 - [x] Reintento/auto-advance en `onPlayerError`, cabeceras HTTP de stream y cargas de audio serializadas (v0.5.1; ver nota de sonido).
-- [x] Interfaz adaptable a móvil (< 600 dp) sin alterar el tamaño de botones en TV (v0.5.2).
+- [x] Interfaz adaptable a móvil (< 600 dp de ancho / < 450 dp de alto), scroll sin recortes y orientación libre en móvil, TV siempre en horizontal (v0.5.2–v0.5.3).
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
 - [ ] Caché local de la cola para arranques rápidos.
 - [ ] Pantalla «ahora suena» con carátula y controles de mando.
