@@ -6,7 +6,7 @@ Music. Incluye un panel web interno para dar de alta, editar y borrar artistas.
 
 ![Captura del prototipo en un emulador Android TV](docs/screenshot-tv.png)
 
-> **Estado:** prototipo funcional (**v0.5.4**). La TV ya lee artistas, busca en
+> **Estado:** prototipo funcional (**v0.5.5**). La TV ya lee artistas, busca en
 > YouTube Music, resuelve el audio y lo reproduce con Media3/ExoPlayer. **Cola
 > sin tope de los últimos 2 años naturales** (año actual + anterior), ordenada
 > por novedad (`QueueBuilder`, construida con artistas en paralelo), **salto
@@ -332,6 +332,18 @@ gh secret set YOUTUBE_DATA_API_KEY
 > audio van serializadas para que un resultado tardío no pise la pista vigente.
 > Si aun así no hay sonido, revisa el volumen del emulador y del sistema; queda
 > pendiente `ResolvingDataSource` + precarga (ver roadmap).
+>
+> **Pantalla apagada en móvil (v0.5.5):** el reproductor usa
+> `WAKE_MODE_NETWORK` y en móvil se ejecuta `PlaybackForegroundService`
+> (servicio en primer plano, tipo `mediaPlayback`, con notificación persistente)
+> que mantiene un wake lock parcial + Wi-Fi lock (`PlaybackWakeLock`, permiso
+> `WAKE_LOCK`) mientras suena música o se resuelve la siguiente canción. Sin
+> servicio en primer plano, al terminar una pista ExoPlayer soltaba su lock y
+> Doze desactivaba el de la app antes de completar la extracción de la siguiente,
+> quedándose sin autoavance hasta encender la pantalla. El servicio se detiene al
+> pausar, cerrar la app o si no quedan canciones. También se ha acotado a 5
+> intentos con espera de 1,5 s el encadenado de fallos de resolución, para no
+> recorrer toda la cola en segundos si cae la red.
 
 > **Pantallas pequeñas (v0.5.2–v0.5.3):** la interfaz detecta anchos < 600 dp y
 > alturas < 450 dp y reduce márgenes, tamaño de letra y relleno de los botones;
@@ -419,6 +431,7 @@ El botón **Back** del mando también vuelve al reproductor.
 - [x] Reintento/auto-advance en `onPlayerError`, cabeceras HTTP de stream y cargas de audio serializadas (v0.5.1; ver nota de sonido).
 - [x] Interfaz adaptable a móvil (< 600 dp de ancho / < 450 dp de alto), scroll sin recortes y orientación libre en móvil, TV siempre en horizontal (v0.5.2–v0.5.3).
 - [x] Botón «Salir» que detiene la reproducción y cierra la aplicación (v0.5.4).
+- [x] Autoavance con pantalla apagada en móvil mediante servicio en primer plano + wake/Wi-Fi lock, y backoff ante fallos de red (v0.5.5).
 - [ ] `ResolvingDataSource` para URLs que caducan y precarga del siguiente tema.
 - [ ] Caché local de la cola para arranques rápidos.
 - [ ] Pantalla «ahora suena» con carátula y controles de mando.

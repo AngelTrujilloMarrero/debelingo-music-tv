@@ -129,6 +129,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
 
     val player = remember {
         ExoPlayer.Builder(context)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(context)
                     .setDataSourceFactory(YoutubeAudioDataSourceFactory()),
@@ -162,6 +163,19 @@ private fun PlayerScreen(onClose: () -> Unit) {
                     .build()
             }
     }
+    // En móvil, reproducción en servicio en primer plano (con wake/Wi-Fi lock
+    // en PlaybackForegroundService) para que el autoavance funcione con la
+    // pantalla apagada. En TV no hace falta notificación persistente.
+    val foregroundPlayback = remember {
+        !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    fun startBackgroundPlayback() {
+        if (foregroundPlayback) PlaybackForegroundService.start(context)
+    }
+    fun stopBackgroundPlayback() {
+        if (foregroundPlayback) PlaybackForegroundService.stop(context)
+    }
+
     // Evita que un vídeo resuelto tarde pise la pista nueva.
     val backgroundRequest = remember { AtomicInteger(0) }
 
@@ -172,6 +186,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
     // Reintentos acotados por canción si el stream falla (403 / URL caducada).
     val retryCounts = remember { mutableMapOf<String, Int>() }
     var consecutiveErrors by remember { mutableStateOf(0) }
+    var resolveFailures by remember { mutableStateOf(0) }
 
     // Valores actuales para usar dentro de listeners no-composables.
     val queueRef = rememberUpdatedState(queue)
@@ -197,12 +212,16 @@ private fun PlayerScreen(onClose: () -> Unit) {
     }
 
     fun playIndex(target: Int) {
+        startBackgroundPlayback()
         playJob.get()?.cancel()
         val request = playRequest.incrementAndGet()
         val job = scope.launch {
             val q = queue
             Log.d("MusicTv", "playIndex target=$target size=${q.size} request=$request")
-            if (q.isEmpty()) return@launch
+            if (q.isEmpty()) {
+                stopBackgroundPlayback()
+                return@launch
+            }
             val n = ((target % q.size) + q.size) % q.size
             index = n
             val track = q[n]
@@ -224,14 +243,27 @@ private fun PlayerScreen(onClose: () -> Unit) {
             if (request != playRequest.get() || !isActive) return@launch
             Log.d("MusicTv", "resolved audio=${audio?.take(40)} track=${track.title}")
             if (audio == null) {
+                // Sin red, encadenar saltos sin pausa recorrería toda la cola
+                // en segundos: acotar fallos y esperar antes del siguiente.
+                resolveFailures += 1
+                if (resolveFailures >= 5) {
+                    working = false
+                    status = "Sin conexión. Comprueba la red y pulsa Seguir."
+                    stopBackgroundPlayback()
+                    return@launch
+                }
+                delay(1_500L)
+                if (request != playRequest.get() || !isActive) return@launch
                 if (q.size <= 1) {
                     working = false
                     status = "No se pudo cargar esta canción."
+                    stopBackgroundPlayback()
                     return@launch
                 }
                 playIndex(n + 1)
                 return@launch
             }
+            resolveFailures = 0
             working = false
             status = "Sonando"
             // Limpia STATE_ENDED y errores previos: sin este stop(), play()
@@ -311,6 +343,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
         if (nextVideoId == null) {
             player.stop()
             videoPlayer.stop()
+            stopBackgroundPlayback()
             working = false
             status = "No quedan canciones. Revisa «Descartados» para recuperarlas."
         } else {
@@ -407,6 +440,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
                     playJob.get()?.cancel()
                     player.stop()
                     videoPlayer.stop()
+                    stopBackgroundPlayback()
                     working = false
                     status = "No se pudo reproducir. Comprueba la conexión."
                     return
@@ -423,6 +457,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            stopBackgroundPlayback()
             player.release()
             videoPlayer.release()
         }
@@ -688,7 +723,15 @@ private fun PlayerScreen(onClose: () -> Unit) {
                         ) {
                             TvButton(
                                 contentPadding = buttonPadding,
-                                onClick = { if (isPlaying) player.pause() else player.play() },
+                                onClick = {
+                                    if (isPlaying) {
+                                        player.pause()
+                                        stopBackgroundPlayback()
+                                    } else {
+                                        startBackgroundPlayback()
+                                        player.play()
+                                    }
+                                },
                                 enabled = current != null && !working,
                             ) { Text(if (isPlaying) "Pausa" else "Seguir") }
 
@@ -747,6 +790,7 @@ private fun PlayerScreen(onClose: () -> Unit) {
                                     playJob.get()?.cancel()
                                     player.stop()
                                     videoPlayer.stop()
+                                    stopBackgroundPlayback()
                                     onClose()
                                 },
                             ) { Text("Salir") }
