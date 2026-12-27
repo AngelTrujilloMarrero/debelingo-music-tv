@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.debelingo.musictv
 
 import android.content.Intent
@@ -10,7 +12,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,7 +27,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -480,12 +488,23 @@ private fun PlayerScreen() {
     }
 
     Scaffold(containerColor = Color(0xFF0B0B10)) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
             contentAlignment = Alignment.Center,
         ) {
+            // Móvil (<600 dp): márgenes y botones más compactos; en TV se
+            // conservan los tamaños grandes pensados para el mando.
+            val compact = maxWidth < 600.dp
+            val edgePadding = if (compact) 16.dp else 32.dp
+            val buttonGap = if (compact) 8.dp else 12.dp
+            val sectionGap = if (compact) 16.dp else 24.dp
+            val buttonPadding = if (compact) {
+                PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            } else {
+                ButtonDefaults.ContentPadding
+            }
             // Fondo: fragmento en bucle del videoclip, mudo y atenuado.
             AndroidView(
                 factory = { ctx ->
@@ -518,7 +537,9 @@ private fun PlayerScreen() {
                     ),
             )
             Column(
-                modifier = Modifier.padding(32.dp),
+                modifier = Modifier
+                    .padding(edgePadding)
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Banner de auto-actualización (estilo PerenkeGain).
@@ -528,8 +549,9 @@ private fun PlayerScreen() {
                         color = Color(0xFFC4B5FD),
                         fontSize = 13.sp,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(buttonGap)) {
                         TvButton(
+                            contentPadding = buttonPadding,
                             onClick = {
                                 val asset = info.apkAsset
                                 if (asset == null) {
@@ -582,14 +604,14 @@ private fun PlayerScreen() {
                         }
                         Text(
                             text = current?.title ?: "—",
-                            fontSize = 24.sp,
+                            fontSize = if (compact) 20.sp else 24.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFEDEDF2),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = current?.artist ?: "",
-                            fontSize = 15.sp,
+                            fontSize = if (compact) 14.sp else 15.sp,
                             color = Color(0xFF9A9AA8),
                         )
                         Spacer(Modifier.height(4.dp))
@@ -622,7 +644,7 @@ private fun PlayerScreen() {
                                 color = Color(0xFFFBBF24),
                             )
                         }
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(sectionGap))
                         if (current != null) {
                             SongProgress(
                                 positionMs = positionMs,
@@ -631,20 +653,28 @@ private fun PlayerScreen() {
                                     .widthIn(max = 560.dp)
                                     .fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(sectionGap))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // FlowRow: en TV caben los 4 en una línea; en móvil
+                        // se envuelven sin recortar ningún botón.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(buttonGap),
+                            verticalArrangement = Arrangement.spacedBy(buttonGap),
+                        ) {
                             TvButton(
+                                contentPadding = buttonPadding,
                                 onClick = { if (isPlaying) player.pause() else player.play() },
                                 enabled = current != null && !working,
                             ) { Text(if (isPlaying) "Pausa" else "Seguir") }
 
                             TvButton(
+                                contentPadding = buttonPadding,
                                 onClick = { playIndex(prevIndex(indexRef.value)) },
                                 enabled = current != null,
                             ) { Text("Anterior") }
 
                             TvButton(
+                                contentPadding = buttonPadding,
                                 // No desactivar mientras `working`: en Android TV
                                 // perder `enabled` pierde el foco y el botón
                                 // parece que "no funciona". Usar `indexRef`
@@ -654,25 +684,34 @@ private fun PlayerScreen() {
                             ) { Text("Siguiente") }
 
                             TvButton(
+                                contentPadding = buttonPadding,
                                 onClick = { aleatorio = !aleatorio },
                                 enabled = current != null,
                             ) { Text(if (aleatorio) "Aleatorio ✓" else "Aleatorio") }
                         }
 
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Spacer(Modifier.height(buttonGap + 4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(buttonGap),
+                            verticalArrangement = Arrangement.spacedBy(buttonGap),
+                        ) {
                             // «No me gusta» y «Deshacer» comparten hueco: el foco
                             // no salta cuando aparece la opción de deshacer.
                             if (undo != null) {
-                                TvButton(onClick = { undoDislike() }) { Text("Deshacer") }
+                                TvButton(
+                                    contentPadding = buttonPadding,
+                                    onClick = { undoDislike() },
+                                ) { Text("Deshacer") }
                             } else {
                                 TvButton(
+                                    contentPadding = buttonPadding,
                                     onClick = { dislikeCurrent() },
                                     enabled = current != null,
                                 ) { Text("No me gusta") }
                             }
 
                             TvButton(
+                                contentPadding = buttonPadding,
                                 onClick = { screen = PlayerScreenKind.Descartados },
                                 modifier = Modifier.focusRequester(descartadosFocus),
                             ) { Text("Descartados (${disliked.size})") }

@@ -1,5 +1,6 @@
 package com.debelingo.musictv
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -19,6 +20,7 @@ fun TvButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -29,6 +31,7 @@ fun TvButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.onFocusChanged { focused = it.isFocused },
+        contentPadding = contentPadding,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (focused) focusBg else normal,
             contentColor = if (focused) focusFg else Color.White,
